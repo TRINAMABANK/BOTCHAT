@@ -21,6 +21,7 @@ export async function runG8EvolutionMigration(db) {
   await db.exec(`
     CREATE TABLE IF NOT EXISTS ai_working_context (
       session_id TEXT PRIMARY KEY,
+      tenant_id TEXT DEFAULT 'org_default',
       user_id TEXT,
       active_goal TEXT,
       goal_stack_json TEXT,
@@ -31,6 +32,14 @@ export async function runG8EvolutionMigration(db) {
     CREATE INDEX IF NOT EXISTS idx_working_ctx_session ON ai_working_context(session_id);
     CREATE INDEX IF NOT EXISTS idx_working_ctx_user ON ai_working_context(user_id);
   `);
+
+  try {
+    await db.run(`ALTER TABLE ai_working_context ADD COLUMN tenant_id TEXT DEFAULT 'org_default';`);
+  } catch {}
+
+  try {
+    await db.exec(`CREATE INDEX IF NOT EXISTS idx_working_ctx_tenant ON ai_working_context(tenant_id);`);
+  } catch {}
 
   // 2. Self-Assessments (G8.1)
   await db.exec(`
