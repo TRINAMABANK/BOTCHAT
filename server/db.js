@@ -22,18 +22,71 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Shared database path from environment or relative fallback
-let dbPath = process.env.SHARED_DB_PATH || 'D:/09- LAM APP KIEM TIEN/LAM PHAN MEM APP AI BAN/tri-ai-v1/tri-ai-v1/.data/triai.db';
+export function resolveDatabasePath() {
+  const nodeEnv = (process.env.NODE_ENV || 'development').toLowerCase().trim();
+  const isProduction = nodeEnv === 'production' || nodeEnv === 'staging';
+  const isTest = nodeEnv === 'test';
+  const configuredPath = process.env.SHARED_DB_PATH;
 
-if (!fs.existsSync(dbPath)) {
+  if (isProduction) {
+    if (!configuredPath || !configuredPath.trim()) {
+      const errMsg = '[FATAL DB CONFIG] Production environment requires a valid SHARED_DB_PATH to be explicitly configured. Automatic local database fallback is strictly prohibited in production to prevent split-brain data corruption.';
+      console.error(errMsg);
+      throw new Error(errMsg);
+    }
+    const resolvedProdPath = path.resolve(configuredPath.trim());
+    if (!fs.existsSync(resolvedProdPath)) {
+      const errMsg = `[FATAL DB CONFIG] Production database file not found at configured SHARED_DB_PATH: ${resolvedProdPath}. Startup aborted to prevent unintended database creation.`;
+      console.error(errMsg);
+      throw new Error(errMsg);
+    }
+    // Verify Read and Write accessibility
+    try {
+      fs.accessSync(resolvedProdPath, fs.constants.R_OK | fs.constants.W_OK);
+    } catch (accessErr) {
+      const errMsg = `[FATAL DB CONFIG] Production database at ${resolvedProdPath} lacks required read/write permissions: ${accessErr.message}`;
+      console.error(errMsg);
+      throw new Error(errMsg);
+    }
+    console.log(`[DB PROD SUCCESS] Connecting to verified production database: ${resolvedProdPath}`);
+    return resolvedProdPath;
+  }
+
+  // Non-production environments (development, test)
+  if (configuredPath && configuredPath.trim()) {
+    const resolvedConfigured = path.resolve(configuredPath.trim());
+    if (fs.existsSync(resolvedConfigured)) {
+      console.log(`[DB SUCCESS] Connecting to configured database (${nodeEnv}): ${resolvedConfigured}`);
+      return resolvedConfigured;
+    }
+    // If test environment specifies a target path that does not exist yet, allow creation
+    if (isTest || configuredPath.includes('test')) {
+      const testDir = path.dirname(resolvedConfigured);
+      if (!fs.existsSync(testDir)) {
+        fs.mkdirSync(testDir, { recursive: true });
+      }
+      console.log(`[DB TEST] Initializing test database: ${resolvedConfigured}`);
+      return resolvedConfigured;
+    }
+  }
+
+  // Development fallback to local data/triai.db
   const localDir = path.resolve(__dirname, '../data');
   if (!fs.existsSync(localDir)) {
     fs.mkdirSync(localDir, { recursive: true });
   }
-  dbPath = path.join(localDir, 'triai.db');
-  console.log(`[DB INFO] Shared database not found at configured path, using local database: ${dbPath}`);
-} else {
-  console.log(`[DB SUCCESS] Connecting to unified TRÍ AI platform database: ${dbPath}`);
+  const defaultLocalPath = path.join(localDir, 'triai.db');
+  console.log(`[DB INFO] Using local database (${nodeEnv}): ${defaultLocalPath}`);
+  return defaultLocalPath;
+}
+
+let dbPath = resolveDatabasePath();
+
+export function getDatabasePath() {
+  if (!dbInstance) {
+    dbPath = resolveDatabasePath();
+  }
+  return dbPath;
 }
 
 const sqlite = sqlite3.verbose();
@@ -41,6 +94,7 @@ let dbInstance = null;
 
 export function getDb() {
   if (!dbInstance) {
+    dbPath = resolveDatabasePath();
     dbInstance = new sqlite.Database(dbPath, (err) => {
       if (err) {
         console.error('[DB ERROR] Failed to connect to SQLite database:', err.message);
@@ -97,8 +151,89 @@ export const db = {
   }
 };
 
+/**
+ * Verify integrity of an SQLite database file
+ */
+export function verifyBackupIntegrity(filePath) {
+  return new Promise((resolve) => {
+    if (!fs.existsSync(filePath)) {
+      return resolve({ isValid: false, error: 'File does not exist' });
+    }
+    const testDb = new sqlite.Database(filePath, sqlite3.OPEN_READONLY, (err) => {
+      if (err) return resolve({ isValid: false, error: err.message });
+      testDb.get('PRAGMA integrity_check;', (checkErr, row) => {
+        testDb.close();
+        if (checkErr) return resolve({ isValid: false, error: checkErr.message });
+        const checkResult = row?.integrity_check || Object.values(row || {})[0];
+        if (checkResult === 'ok') {
+          resolve({ isValid: true, result: 'ok' });
+        } else {
+          resolve({ isValid: false, error: `Integrity check failed: ${checkResult}` });
+        }
+      });
+    });
+  });
+}
+
+/**
+ * Safely backup SQLite database using transactional VACUUM INTO
+ * This is 100% WAL-safe, non-blocking, and avoids raw file copy corruption.
+ * @param {string} destinationPath
+ * @returns {Promise<Object>} Backup metadata
+ */
+export async function backupDatabase(destinationPath = null) {
+  const currentDbPath = getDatabasePath();
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupDir = destinationPath ? path.dirname(path.resolve(destinationPath)) : path.resolve(__dirname, '../data/backups');
+  if (!fs.existsSync(backupDir)) {
+    fs.mkdirSync(backupDir, { recursive: true });
+  }
+  const finalBackupPath = destinationPath 
+    ? path.resolve(destinationPath)
+    : path.join(backupDir, `triai_backup_${timestamp}.db`);
+
+  if (fs.existsSync(finalBackupPath)) {
+    fs.unlinkSync(finalBackupPath);
+  }
+
+  // SQLite 3.27+ VACUUM INTO creates a consistent, locked-clean snapshot of the database including WAL
+  await db.run(`VACUUM INTO ?`, [finalBackupPath]);
+
+  // Verify backup integrity
+  const integrity = await verifyBackupIntegrity(finalBackupPath);
+  if (!integrity.isValid) {
+    throw new Error(`Backup integrity check failed: ${integrity.error}`);
+  }
+
+  const stats = fs.statSync(finalBackupPath);
+  return {
+    success: true,
+    sourcePath: currentDbPath,
+    backupPath: finalBackupPath,
+    sizeBytes: stats.size,
+    integrityCheck: 'ok',
+    timestamp: new Date().toISOString()
+  };
+}
+
 export async function initDatabase() {
   console.log('[DB MIGRATE] Running schema verification and migrations...');
+
+  // Database Integrity Check
+  try {
+    const integrityRow = await db.get('PRAGMA integrity_check;');
+    const integrity = integrityRow?.integrity_check || Object.values(integrityRow || {})[0];
+    if (integrity !== 'ok') {
+      console.error('[DB FATAL] Database integrity check failed:', integrity);
+      if (isProduction) {
+        throw new Error(`Database integrity failure: ${integrity}`);
+      }
+    } else {
+      console.log('[DB INTEGRITY] Database integrity check PASSED (ok).');
+    }
+  } catch (err) {
+    if (isProduction) throw err;
+  }
 
   // 0. Ensure default customer user exists for conversation foreign keys
   try {
