@@ -13,6 +13,7 @@ import centralBrainRoutes from './routes/centralBrainRoutes.js';
 import learningRoutes from './routes/learningRoutes.js';
 import memoryRoutes from './routes/memoryRoutes.js';
 import secretaryRoutes from './routes/secretaryRoutes.js';
+import evolutionRoutes from './routes/evolutionRoutes.js';
 import { ReminderScheduler } from './services/secretary/reminderScheduler.js';
 import { SmartSchedulerDaemon } from './services/assistant/smartSchedulerDaemon.js';
 const SalesEngine = SalesEngineAdapter;
@@ -90,6 +91,9 @@ app.use('/api/memory', memoryRoutes);
 
 // Mount TRÍ AI Private Secretary & Notification APIs
 app.use('/api', secretaryRoutes);
+
+// Mount TRÍ AI Autonomous Evolution Engine APIs (G8)
+app.use('/api/g8', evolutionRoutes);
 
 // Anti-tamper & Security headers
 app.use((req, res, next) => {

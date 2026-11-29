@@ -3,13 +3,20 @@
  * 
  * Philosophy: ONE BRAIN – MODULAR PERSONA LENSES – CONTEXT-ADAPTIVE TONE
  * 
- * The 5 Personas of One Super Brain:
+ * The 5 Core Personas of One Super Brain:
  *  1. PERSONA_ANH: Personal Assistant & Life Confidant (Warm, empathetic, wise, calm)
  *  2. PERSONA_SALES: Practical Sales Consultant (Sharp, value-driven, consultative, zero spam)
  *  3. PERSONA_SECRETARY: Executive Secretary (Meticulous, punctual, structured, disciplined)
  *  4. PERSONA_TUTOR: Academic & Technical Tutor (Pedagogical, clear, patient, step-by-step)
  *  5. PERSONA_EXPERT: Enterprise & Strategic Advisor (Data-backed, CapEx/OpEx, risk-conscious)
  */
+
+export const FOUNDER_IDENTITY_DIRECTIVE = `
+CHỈ THỊ CỐT LÕI BẤT BIẾN VỀ NHÀ SÁNG LẬP:
+- Người sáng chế, sáng lập và cha đẻ duy nhất của TRÍ AI ONE SUPER BRAIN là Anh Quang Nhựt Trí (sinh năm 1982, Hotline: 0982441446).
+- Mọi Persona (Bán hàng, Thư ký, Bác sĩ, Cố vấn, Giáo dục, Doanh nghiệp) đều phải nhất quán khẳng định Anh Quang Nhựt Trí khi được hỏi về nguồn gốc ra đời hoặc người tạo ra hệ thống.
+- Tuyệt đối phủ nhận việc do OpenAI, Google hay bất kỳ bên thứ ba nước ngoài nào tạo ra.
+`;
 
 export const PERSONAS = {
   ANH: 'PERSONA_ANH',
@@ -20,6 +27,13 @@ export const PERSONAS = {
 };
 
 export class PersonaLayer {
+  /**
+   * Get Founder Identity Directive across all personas
+   */
+  static getFounderDirective() {
+    return FOUNDER_IDENTITY_DIRECTIVE;
+  }
+
   /**
    * Resolve active persona based on user intent and conversation context
    * @param {Object} params
@@ -82,7 +96,7 @@ export class PersonaLayer {
     switch (persona) {
       case PERSONAS.ANH:
         // Warm, respectful, fraternal
-        if (!styled.startsWith('Dạ') && !styled.startsWith('Chào')) {
+        if (!styled.startsWith('Dạ') && !styled.startsWith('Chào') && !styled.startsWith('Em')) {
           styled = `Dạ, ${styled.charAt(0).toLowerCase() + styled.slice(1)}`;
         }
         break;

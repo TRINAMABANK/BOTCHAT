@@ -64,6 +64,7 @@ export class UnifiedMemoryCore {
     // Limit stack depth to 5
     if (stack.length > 5) stack.shift();
     this.goalStackStore.set(sessionId, stack);
+    this._persistWorkingContext(sessionId);
     return enrichedGoal;
   }
 
@@ -80,6 +81,7 @@ export class UnifiedMemoryCore {
     if (!stack || stack.length === 0) return null;
     const popped = stack.pop();
     this.goalStackStore.set(sessionId, stack);
+    this._persistWorkingContext(sessionId);
     return popped;
   }
 
@@ -91,12 +93,14 @@ export class UnifiedMemoryCore {
     stack.pop();
     const prev = stack[stack.length - 1];
     this.goalStackStore.set(sessionId, stack);
+    this._persistWorkingContext(sessionId);
     return prev;
   }
 
   static clearGoals(sessionId) {
     if (!sessionId) return;
     this.goalStackStore.delete(sessionId);
+    this._persistWorkingContext(sessionId);
   }
 
   static setWorkingContext(sessionId, data = {}) {
@@ -107,6 +111,7 @@ export class UnifiedMemoryCore {
       ...data,
       lastActiveAt: Date.now()
     });
+    this._persistWorkingContext(sessionId);
   }
 
   static updateWorkingContext(sessionId, data = {}) {
@@ -116,6 +121,54 @@ export class UnifiedMemoryCore {
   static getWorkingContext(sessionId) {
     if (!sessionId) return null;
     return this.workingContextStore.get(sessionId) || null;
+  }
+
+  static async _persistWorkingContext(sessionId) {
+    if (!sessionId) return;
+    try {
+      const now = new Date().toISOString();
+      const ctx = this.workingContextStore.get(sessionId) || {};
+      const stack = this.goalStackStore.get(sessionId) || [];
+      await db.run(`
+        INSERT INTO ai_working_context (session_id, user_id, active_goal, goal_stack_json, context_data_json, last_accessed_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+          active_goal = excluded.active_goal,
+          goal_stack_json = excluded.goal_stack_json,
+          context_data_json = excluded.context_data_json,
+          last_accessed_at = excluded.last_accessed_at
+      `, [
+        sessionId,
+        ctx.userId || 'usr_anonymous',
+        stack.length > 0 ? stack[stack.length - 1].type : null,
+        JSON.stringify(stack),
+        JSON.stringify(ctx),
+        now,
+        now
+      ]);
+    } catch (e) {
+      // Non-blocking background persistence
+    }
+  }
+
+  static async loadWorkingContextFromDb(sessionId) {
+    if (!sessionId) return null;
+    try {
+      const row = await db.get('SELECT * FROM ai_working_context WHERE session_id = ?', [sessionId]);
+      if (row) {
+        if (row.goal_stack_json) {
+          this.goalStackStore.set(sessionId, JSON.parse(row.goal_stack_json));
+        }
+        if (row.context_data_json) {
+          this.workingContextStore.set(sessionId, JSON.parse(row.context_data_json));
+        }
+        return {
+          context: this.workingContextStore.get(sessionId),
+          goalStack: this.goalStackStore.get(sessionId)
+        };
+      }
+    } catch (e) {}
+    return null;
   }
 
   // -------------------------------------------------------------

@@ -49,6 +49,7 @@ import { MultiThreadConversationEngine } from './intelligence/multiThreadConvers
 import { UnifiedMemoryCore, TRUTH_TYPES } from './intelligence/unifiedMemoryCore.js';
 import { AutonomyApprovalEngine } from './intelligence/autonomyApprovalEngine.js';
 import { CentralBrainOrchestrator } from './centralBrainOrchestrator.js';
+import { FounderIdentityEngine, FOUNDER_INFO } from './identity/founderIdentityEngine.js';
 
 /**
  * Clean unwanted search engine links and placeholder citation artifacts
@@ -61,10 +62,6 @@ export function sanitizeAiResponse(text = '') {
     .replace(/\(https?:\/\/(?:www\.)?duckduckgo\.com[^\s)]*\)/gi, '')
     .replace(/https?:\/\/(?:www\.)?duckduckgo\.com\S*/gi, '')
     .replace(/\[Nguồn:\s*\]/gi, '')
-    .replace(/(\*\*[^*]+?)\s*của\s*(?:anh\s+|chị\s+|ông\s+|bà\s+)?Quang Nhựt Trí\*\*/gi, '$1**')
-    .replace(/—\s*Thư ký AI Toàn năng của\s*(?:anh\s+|chị\s+|ông\s+)?Quang Nhựt Trí\b/gi, '— Thư ký AI Toàn năng')
-    .replace(/trợ lý bán hàng (?:thông minh )?của\s*(?:anh\s+|chị\s+|ông\s+)?Quang Nhựt Trí/gi, 'trợ lý bán hàng thông minh')
-    .replace(/\s*của\s*(?:anh\s+|chị\s+|ông\s+|bà\s+)?(?:\*\*|\*|__|_)?Quang Nhựt Trí(?:\*\*|\*|__|_)?[\.]?/gi, '')
     .trim();
 }
 
@@ -283,6 +280,21 @@ export class CentralBrainService {
         reply: 'Dạ em chào anh/chị! Em là **TRÍ AI**. Em có thể hỗ trợ thông tin gì cho anh/chị hôm nay ạ?',
         citations: [],
         toolsUsed: []
+      };
+    }
+
+    // 0A. FOUNDER IDENTITY DETERMINISTIC ENFORCEMENT (PRIORITY 0)
+    if (FounderIdentityEngine.isFounderQuery(trimmedMsg)) {
+      const founderReply = FounderIdentityEngine.getOfficialResponse(trimmedMsg);
+      return {
+        success: true,
+        reply: founderReply,
+        revealCatalog: false,
+        recommendedField: null,
+        recommendedProduct: null,
+        stage: 'FOUNDER_IDENTITY_RESOLVED',
+        citations: [{ source: 'verified_core_identity', label: '[Người Sáng Lập: Anh Quang Nhựt Trí]' }],
+        toolsUsed: ['founder_identity_engine']
       };
     }
 
@@ -1012,7 +1024,8 @@ export class CentralBrainService {
         intentResult.domain === 'SERVICE')) {
 
       // Explicit check for phone repair or out-of-catalog repair:
-      if (intentResult.primaryIntent === 'REPAIR_SERVICE' || IntentEngine.isRepairServiceInquiry(trimmedMsg, unaccentedMsg)) {
+      const isGeneralConstructionSurvey = /(tháo dỡ|di dời|thao do|di doi|khảo sát|khao sat|thi công|thi cong|trọn gói|tron goi)/i.test(trimmedMsg);
+      if (!isGeneralConstructionSurvey && (intentResult.primaryIntent === 'REPAIR_SERVICE' || IntentEngine.isRepairServiceInquiry(trimmedMsg, unaccentedMsg))) {
         const isPhoneRepair = /(?:điện thoại|dien thoai|iphone|samsung|màn hình|man hinh|thay pin)/i.test(trimmedMsg);
         const reply = isPhoneRepair
           ? `Dạ, hiện tại bên em chưa cung cấp dịch vụ sửa chữa điện thoại. Anh/chị có thể cho em biết dòng điện thoại và tình trạng máy để em hỗ trợ tìm hướng xử lý hoặc địa điểm sửa chữa phù hợp nhé.`

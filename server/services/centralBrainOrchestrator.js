@@ -40,6 +40,8 @@ import { SelfVerificationQualityGate } from './intelligence/selfVerificationQual
 
 import { ToolGateway } from './gateway/toolGateway.js';
 import { ModelGateway } from './gateway/modelGateway.js';
+import { FounderIdentityEngine } from './identity/founderIdentityEngine.js';
+import ExpertCouncilManager from './intelligence/expertCouncilManager.js';
 
 export class CentralBrainOrchestrator {
   /**
@@ -71,6 +73,19 @@ export class CentralBrainOrchestrator {
         replyText: 'Dạ em chào Anh/Chị ạ! Em là **TRÍ AI ONE SUPER BRAIN** – rất vui được đồng hành cùng Anh/Chị. Anh/Chị đang quan tâm đến sản phẩm hay cần em hỗ trợ giải pháp nào cứ nhắn cho em nhé ạ!',
         revealCatalog: false,
         stage: 'PROMPT_GREETING'
+      });
+    }
+
+    // =========================================================================
+    // STAGE 1B: VERIFIED FOUNDER IDENTITY ENFORCEMENT (PRIORITY 0)
+    // =========================================================================
+    if (FounderIdentityEngine.isFounderQuery(pipelineContext.sanitizedText)) {
+      pipelineContext.stagesCompleted.push('1B_FOUNDER_IDENTITY_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: FounderIdentityEngine.getOfficialResponse(pipelineContext.sanitizedText),
+        revealCatalog: false,
+        stage: 'FOUNDER_IDENTITY_RESOLVED',
+        toolsUsed: ['founder_identity_engine']
       });
     }
 
@@ -170,9 +185,10 @@ export class CentralBrainOrchestrator {
     }
 
     // 4E. Topic Switch: Technical Troubleshooting & Problem Solving
-    const isTroubleshooting = /(bị kẹt giấy|bi ket giay|kẹt giấy|ket giay|không nhận lệnh|khong nhan lenh|màn hình xanh|man hinh xanh|chạy chậm|chay cham|không lên nguồn|khong len nguon|bị lỗi|bi loi|sửa lỗi|sua loi|khắc phục sự cố|khac phuc su co|kêu to|keu to|rung lắc|rung lac)/i.test(pipelineContext.sanitizedText);
+    const isTroubleshooting = /(bị kẹt giấy|bi ket giay|kẹt giấy|ket giay|không nhận lệnh|khong nhan lenh|màn hình xanh|man hinh xanh|chạy chậm|chay cham|không lên nguồn|khong len nguon|bị lỗi|bi loi|sửa lỗi|sua loi|khắc phục sự cố|khac phuc su co|kêu to|keu to|rung lắc|rung lac|nóng|bị nóng)/i.test(pipelineContext.sanitizedText);
     if (isTroubleshooting) {
       const isPrinterJam = /(kẹt giấy|ket giay|máy in|may in)/i.test(pipelineContext.sanitizedText);
+      const isOverheating = /(nóng|bị nóng|quạt kêu|quat keu|chạy chậm|laptop|máy tính)/i.test(pipelineContext.sanitizedText);
       let troubleReply = '';
       if (isPrinterJam) {
         troubleReply = `Dạ, sự cố kẹt giấy ở máy in khá phổ biến và có thể xử lý nhanh theo các bước an toàn sau ạ:\n\n` +
@@ -181,6 +197,12 @@ export class CentralBrainOrchestrator {
           `3. ✋ **Rút giấy kẹt theo chiều thuận:** Dùng cả hai tay kéo đều hai mép giấy theo chiều nạp giấy ra (tuyệt đối không kéo giật mạnh hoặc kéo ngược chiều cuốn để tránh vụn giấy sót lại trong lô cuốn).\n` +
           `4. 🔄 **Kiểm tra và lắp lại:** Kiểm tra khay nạp giấy đảm bảo giấy không bị ẩm hay cong mép, sau đó lắp lại hộp mực, đóng chặt nắp và bật nguồn in thử.\n\n` +
           `Anh/chị đang sử dụng dòng máy in nào để em hướng dẫn vị trí mở cần gạt chính xác nhất ạ?`;
+      } else if (isOverheating) {
+        troubleReply = `Dạ, hiện tượng laptop hoặc máy tính bị nóng và quạt tản nhiệt quay kêu to thường do các nguyên nhân chính sau ạ:\n\n` +
+          `1. 🧹 **Bụi bẩn bám khe tản nhiệt:** Sau một thời gian sử dụng, bụi bẩn bám dày vào cánh quạt và khe đồng tản nhiệt làm luồng gió nóng không thoát ra được, khiến quạt phải chạy hết công suất.\n` +
+          `2. 📊 **Tiến trình ngầm chiếm dụng CPU (Task Manager):** Bạn có thể nhấn Ctrl + Shift + Esc mở **Task Manager** để kiểm tra xem có ứng dụng hay tiến trình chạy ngầm nào đang ngốn 90-100% CPU không và tắt bớt.\n` +
+          `3. ❄️ **Khô keo tản nhiệt CPU/GPU:** Sau 1-2 năm sử dụng, lớp keo tản nhiệt bị khô cứng, mất khả năng truyền nhiệt sang ống đồng.\n\n` +
+          `Thiết bị của bạn đã được vệ sinh bụi bẩn và tra keo tản nhiệt lần nào chưa ạ?`;
       } else {
         troubleReply = `Dạ, để xử lý sự cố kỹ thuật này một cách an toàn và triệt để, em xin gợi ý quy trình kiểm tra theo các bước sau:\n\n` +
           `1. 🔍 **Kiểm tra nguồn điện & kết nối:** Đảm bảo dây cắm, adapter và các cổng kết nối tín hiệu đang hoạt động ổn định, không bị lỏng hay chập chờn.\n` +
