@@ -153,16 +153,34 @@ export const OwnerDashboard = ({
     openai_base_url: 'https://api.openai.com/v1'
   });
 
+  const getAuthToken = () => {
+    return sessionStorage.getItem('triai_admin_token') || localStorage.getItem('ownerToken') || localStorage.getItem('token') || '';
+  };
+
+  const authFetch = (url, options = {}) => {
+    const token = getAuthToken();
+    const headers = {
+      ...(options.headers || {})
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+    return fetch(url, {
+      ...options,
+      headers
+    });
+  };
+
   const fetchData = async () => {
     setLoading(true);
     try {
       // 1. Fetch Stats
-      const resStats = await fetch('/api/crm/stats');
+      const resStats = await authFetch('/api/crm/stats');
       const dataStats = await resStats.json();
       if (dataStats.success) setStats(dataStats.stats);
 
       // 2. Fetch Leads
-      const resLeads = await fetch(`/api/crm/leads?status=${leadFilter}&search=${encodeURIComponent(searchLead)}`);
+      const resLeads = await authFetch(`/api/crm/leads?status=${leadFilter}&search=${encodeURIComponent(searchLead)}`);
       const dataLeads = await resLeads.json();
       if (dataLeads.success) {
         setLeads(dataLeads.leads);
@@ -171,7 +189,7 @@ export const OwnerDashboard = ({
       }
 
       // 3. Fetch Settings
-      const resSettings = await fetch('/api/settings');
+      const resSettings = await authFetch('/api/settings');
       const dataSettings = await resSettings.json();
       if (dataSettings.success) {
         setSettings(dataSettings.settings);
@@ -179,7 +197,7 @@ export const OwnerDashboard = ({
       }
 
       // 4. Fetch Products
-      const resProds = await fetch('/api/products');
+      const resProds = await authFetch('/api/products');
       const dataProds = await resProds.json();
       if (dataProds.success) {
         setProducts(dataProds.products);
@@ -201,7 +219,7 @@ export const OwnerDashboard = ({
 
   const handleUpdateLeadStatus = async (leadId, newStatus) => {
     try {
-      const res = await fetch(`/api/crm/leads/${leadId}/status`, {
+      const res = await authFetch(`/api/crm/leads/${leadId}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ lead_status: newStatus })
@@ -221,7 +239,7 @@ export const OwnerDashboard = ({
     setSelectedLeadConv(lead);
     setLoadingConv(true);
     try {
-      const res = await fetch(`/api/chat/conversations/${convId}`);
+      const res = await authFetch(`/api/chat/conversations/${convId}`);
       const data = await res.json();
       if (data.success) {
         setConvMessages(data.messages || []);
@@ -236,7 +254,7 @@ export const OwnerDashboard = ({
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/settings', {
+      const res = await authFetch('/api/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(settingsForm)
@@ -265,7 +283,7 @@ export const OwnerDashboard = ({
     try {
       setSavingAdminAccount(true);
       setAdminAccountMessage(null);
-      const res = await fetch('/api/auth/change-password', {
+      const res = await authFetch('/api/auth/change-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -300,7 +318,7 @@ export const OwnerDashboard = ({
         }
       }
 
-      const res = await fetch('/api/products', {
+      const res = await authFetch('/api/products', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -354,7 +372,7 @@ export const OwnerDashboard = ({
     setAnalyzedProduct(null);
 
     try {
-      const res = await fetch('/api/products/analyze-url', {
+      const res = await authFetch('/api/products/analyze-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: urlInput.trim() })
@@ -388,7 +406,7 @@ export const OwnerDashboard = ({
         is_approved: true
       };
 
-      const res = await fetch('/api/products', {
+      const res = await authFetch('/api/products', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -415,7 +433,7 @@ export const OwnerDashboard = ({
     setTestingGemini(true);
     setGeminiTestResult(null);
     try {
-      const res = await fetch('/api/settings/test-gemini', {
+      const res = await authFetch('/api/settings/test-gemini', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -458,7 +476,7 @@ export const OwnerDashboard = ({
       reader.readAsDataURL(file);
     });
 
-    const res = await fetch('/api/upload/image', {
+    const res = await authFetch('/api/upload/image', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fileName: file.name, dataUrl })
@@ -496,7 +514,7 @@ export const OwnerDashboard = ({
       const url = await uploadImageFileToServer(file);
       if (!url) return;
 
-      const res = await fetch(`/api/products/${productId}`, {
+      const res = await authFetch(`/api/products/${productId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image_url: url })
@@ -594,7 +612,7 @@ export const OwnerDashboard = ({
         }
       }
 
-      const res = await fetch(`/api/products/${editingProduct.id}`, {
+      const res = await authFetch(`/api/products/${editingProduct.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -684,9 +702,9 @@ export const OwnerDashboard = ({
       setDeleting(true);
       let res;
       if (confirmDelete.mode === 'single') {
-        res = await fetch(`${config.baseUrl}/${confirmDelete.id}`, { method: 'DELETE' });
+        res = await authFetch(`${config.baseUrl}/${confirmDelete.id}`, { method: 'DELETE' });
       } else {
-        res = await fetch(`${config.baseUrl}/bulk-delete`, {
+        res = await authFetch(`${config.baseUrl}/bulk-delete`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(
@@ -753,6 +771,7 @@ export const OwnerDashboard = ({
             </button>
             <button
               onClick={() => {
+                authFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
                 sessionStorage.removeItem('triai_admin_token');
                 sessionStorage.removeItem('triai_admin_user');
                 if (onClose) onClose();
