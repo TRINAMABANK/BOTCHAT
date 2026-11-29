@@ -40,7 +40,8 @@ import {
   Package,
   Eye,
   Brain,
-  Calendar
+  Calendar,
+  ShieldCheck
 } from 'lucide-react';
 import KnowledgeCenter from './admin/KnowledgeCenter';
 import SupplierWebsiteCenter from './admin/SupplierWebsiteCenter';
@@ -48,6 +49,7 @@ import CentralBrainManagement from './admin/CentralBrainManagement';
 import TriAnLearningCenter from './admin/TriAnLearningCenter';
 import HumanBrainMemoryCenter from './admin/HumanBrainMemoryCenter';
 import AssistantManager from './AssistantManager';
+import SystemHardeningCenter from './admin/SystemHardeningCenter';
 
 export const OwnerDashboard = ({
   isOpen = false,
@@ -979,6 +981,18 @@ export const OwnerDashboard = ({
           >
             <Calendar size={16} />
             <span>TRÍ AI – Trợ Lý & Lịch</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('system_hardening')}
+            className={`flex items-center space-x-2 px-5 py-3 rounded-t-2xl font-bold transition-all text-xs sm:text-sm ${
+              activeTab === 'system_hardening'
+                ? 'bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 text-slate-950 shadow-[0_0_20px_rgba(52,211,153,0.6)]'
+                : 'text-emerald-400 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <ShieldCheck size={16} />
+            <span>🛡️ Bảo Mật & Hệ Thống (Sức Khỏe Bộ Não)</span>
           </button>
         </div>
 
@@ -1922,6 +1936,11 @@ export const OwnerDashboard = ({
           {/* TAB 9: TRÍ AI PERSONAL ASSISTANT & SMART REMINDER (MASTER PROMPT 03) */}
           {activeTab === 'assistant' && (
             <AssistantManager />
+          )}
+
+          {/* TAB 10: TRÍ AI SYSTEM HARDENING & OBSERVABILITY CENTER */}
+          {activeTab === 'system_hardening' && (
+            <SystemHardeningCenter authFetch={authFetch} />
           )}
         </div>
       </div>
