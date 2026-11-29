@@ -858,6 +858,15 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Vui lòng nhập đầy đủ Tên đăng nhập và Mật khẩu.' });
     }
 
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+    const rateCheck = await AuthService.checkLoginRateLimit(ip, username);
+    if (rateCheck.locked) {
+      return res.status(429).json({
+        success: false,
+        error: `Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần. Vui lòng thử lại sau ${rateCheck.remainingSeconds} giây.`
+      });
+    }
+
     const userSetting = await db.get("SELECT value FROM bot_settings WHERE key = 'admin_username'");
     const passSetting = await db.get("SELECT value FROM bot_settings WHERE key = 'admin_password'");
 
@@ -870,17 +879,23 @@ app.post('/api/auth/login', async (req, res) => {
 
     const inputUser = String(username).trim();
     if (inputUser.toLowerCase() !== expectedUser.toLowerCase()) {
+      const failureResult = await AuthService.recordLoginFailure(ip, username);
       return res.status(401).json({
         success: false,
-        error: 'Tên đăng nhập hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại!'
+        error: failureResult.locked
+          ? 'Tài khoản đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.'
+          : 'Tên đăng nhập hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại!'
       });
     }
 
     const { isValid, needsRehash } = AuthService.verifyPassword(password, storedPass);
     if (!isValid) {
+      const failureResult = await AuthService.recordLoginFailure(ip, username);
       return res.status(401).json({
         success: false,
-        error: 'Tên đăng nhập hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại!'
+        error: failureResult.locked
+          ? 'Tài khoản đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.'
+          : 'Tên đăng nhập hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại!'
       });
     }
 
@@ -895,6 +910,9 @@ app.post('/api/auth/login', async (req, res) => {
       console.log('[SECURITY] Admin password successfully upgraded to PBKDF2-SHA512 hash.');
     }
 
+    // Clear rate limit record on successful login
+    await AuthService.recordLoginSuccess(ip, expectedUser);
+
     // Issue cryptographically signed HMAC-SHA256 token
     const token = await AuthService.generateToken({
       username: expectedUser,
@@ -902,9 +920,13 @@ app.post('/api/auth/login', async (req, res) => {
       role: 'admin'
     });
 
+    const mustChangeRow = await db.get("SELECT value FROM bot_settings WHERE key = 'admin_must_change_password'");
+    const mustChangePassword = mustChangeRow?.value === '1';
+
     return res.json({
       success: true,
       token,
+      mustChangePassword,
       user: { username: expectedUser }
     });
   } catch (err) {
@@ -928,15 +950,17 @@ app.post('/api/auth/change-password', requireAdmin, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Mật khẩu hiện tại không chính xác.' });
     }
 
-    if (newPassword && String(newPassword).trim().length < 6) {
-      return res.status(400).json({ success: false, error: 'Mật khẩu mới phải có tối thiểu 6 ký tự.' });
+    if (newPassword && String(newPassword).trim().length < 8) {
+      return res.status(400).json({ success: false, error: 'Mật khẩu mới phải có tối thiểu 8 ký tự theo tiêu chuẩn bảo mật.' });
     }
 
     const now = new Date().toISOString();
+    const finalUsername = (newUsername && String(newUsername).trim()) ? String(newUsername).trim() : req.user?.username || 'Admin';
+
     if (newUsername && String(newUsername).trim()) {
       await db.run(
         "INSERT OR REPLACE INTO bot_settings (key, value, description, updated_at) VALUES ('admin_username', ?, 'Tên đăng nhập tài khoản Quản trị', ?)",
-        [String(newUsername).trim(), now]
+        [finalUsername, now]
       );
     }
     if (newPassword && String(newPassword).trim()) {
@@ -947,7 +971,50 @@ app.post('/api/auth/change-password', requireAdmin, async (req, res) => {
       );
     }
 
-    res.json({ success: true, message: 'Đổi thông tin tài khoản quản trị thành công!' });
+    // Mark password as changed
+    await db.run(
+      "INSERT OR REPLACE INTO bot_settings (key, value, description, updated_at) VALUES ('admin_must_change_password', '0', 'Trạng thái yêu cầu đổi mật khẩu', ?)",
+      [now]
+    );
+
+    // Invalidate existing token
+    const authHeader = req.headers.authorization || req.headers.Authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const oldToken = authHeader.substring(7).trim();
+      await AuthService.revokeToken(oldToken);
+    }
+
+    // Log security event
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+    await AuthService.recordAuditLog('AUTH_PASSWORD_CHANGED', finalUsername, ip);
+
+    // Issue refreshed token
+    const newToken = await AuthService.generateToken({
+      username: finalUsername,
+      orgId: req.orgId || 'org_default',
+      role: 'admin'
+    });
+
+    res.json({
+      success: true,
+      message: 'Đổi thông tin tài khoản quản trị thành công! Phiên làm việc cũ đã được thu hồi an toàn.',
+      token: newToken
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/logout', requireAdmin, async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || req.headers.Authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.substring(7).trim();
+      await AuthService.revokeToken(token);
+    }
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+    await AuthService.recordAuditLog('AUTH_LOGOUT', req.user?.username || 'Admin', ip);
+    res.json({ success: true, message: 'Đăng xuất thành công, phiên làm việc đã được thu hồi an toàn.' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

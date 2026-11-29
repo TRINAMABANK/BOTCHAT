@@ -15,7 +15,9 @@ import { runServiceLeadsMigration } from './migrations/schema_phase_service_lead
 import { runKnowledgeGraphMigration } from './migrations/schema_phase_knowledge_graph.js';
 import { runPersonalAssistantMigration } from './migrations/schema_phase_personal_assistant.js';
 import { runG8EvolutionMigration } from './migrations/schema_phase_g8_evolution.js';
+import { runAuthSecurityMigration } from './migrations/schema_phase_auth_security.js';
 import { CrmLeadService } from './services/crmLeadService.js';
+import crypto from 'crypto';
 
 dotenv.config();
 
@@ -376,8 +378,7 @@ export async function initDatabase() {
     { key: 'lead_notification_email', value: 'triqnnamabank@gmail.com', description: 'Email nhận thông báo Lead mới' },
     { key: 'hotline', value: '0982441446', description: 'Số hotline hỗ trợ' },
     { key: 'show_hotline', value: '1', description: 'Bật/tắt công khai số hotline trên giao diện (1: Bật, 0: Tắt)' },
-    { key: 'admin_username', value: 'Admin', description: 'Tên đăng nhập Quản trị chủ nhân' },
-    { key: 'admin_password', value: '0982441446', description: 'Mật khẩu đăng nhập Quản trị chủ nhân' }
+    { key: 'admin_username', value: 'Admin', description: 'Tên đăng nhập Quản trị chủ nhân' }
   ];
 
   for (const s of defaultSettings) {
@@ -403,6 +404,25 @@ export async function initDatabase() {
         [s.value, new Date().toISOString(), s.key]
       );
     }
+  }
+
+  // Ensure secure admin credentials exist without plaintext storage
+  const existingAdminPass = await db.get("SELECT value FROM bot_settings WHERE key = 'admin_password'");
+  if (!existingAdminPass) {
+    const initialPass = process.env.INITIAL_ADMIN_PASSWORD || 'Admin@TriAI#2027';
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.pbkdf2Sync(initialPass, salt, 100000, 64, 'sha512').toString('hex');
+    const secureHash = `pbkdf2$${salt}$100000$${hash}`;
+    const now = new Date().toISOString();
+    await db.run(
+      "INSERT INTO bot_settings (key, value, description, updated_at) VALUES ('admin_password', ?, 'Mật khẩu đăng nhập Quản trị chủ nhân (PBKDF2)', ?)",
+      [secureHash, now]
+    );
+    await db.run(
+      "INSERT OR IGNORE INTO bot_settings (key, value, description, updated_at) VALUES ('admin_must_change_password', '1', 'Yêu cầu đổi mật khẩu sau lần đăng nhập đầu tiên', ?)",
+      [now]
+    );
+    console.log('[SECURITY SETUP] Initial secure admin password generated with PBKDF2 hash. Must change password flag enabled.');
   }
 
   // 7. Seed Initial Products only once (skip if admin intentionally cleared catalog)
@@ -1079,6 +1099,13 @@ export async function initDatabase() {
     await runG8EvolutionMigration(db);
   } catch (err) {
     console.error('[MIGRATION ERROR] G8 Autonomous Evolution migration error:', err);
+  }
+
+  // 21. TRÍ AI AUTH SECURITY, RATE LIMITING & AUDIT LOGS
+  try {
+    await runAuthSecurityMigration(db);
+  } catch (err) {
+    console.error('[MIGRATION ERROR] Auth security migration error:', err);
   }
 
   console.log('[DB READY] Database initialization and schema migration completed.');
