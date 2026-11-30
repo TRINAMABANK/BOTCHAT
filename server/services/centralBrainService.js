@@ -62,6 +62,10 @@ import { AutonomousMicroTreasuryEngine } from './intelligence/autonomousMicroTre
 import { AutonomousB2BProcurementEngine } from './intelligence/autonomousB2BProcurementEngine.js';
 import { NeuralVoiceTelephonyEngine } from './intelligence/neuralVoiceTelephonyEngine.js';
 import { AutonomousOutboundCampaignDispatcher } from './intelligence/autonomousOutboundCampaignDispatcher.js';
+import { FederatedSwarmLearningEngine } from './intelligence/federatedSwarmLearningEngine.js';
+import { SwarmTaskOrchestrator } from './intelligence/swarmTaskOrchestrator.js';
+import { EmbodiedRoboticsController } from './intelligence/embodiedRoboticsController.js';
+import { AutonomousAssemblyLineDaemon } from './intelligence/autonomousAssemblyLineDaemon.js';
 
 /**
  * Clean unwanted search engine links and placeholder citation artifacts
@@ -299,6 +303,36 @@ export class CentralBrainService {
 
   static async handleOutboundCallOutcome(callResult = {}) {
     return await AutonomousOutboundCampaignDispatcher.handleCallOutcome(callResult);
+  }
+
+  /**
+   * V7.0 Pillar 7.1 & 7.2: Quantum Federated Swarm Learning & Orchestration
+   */
+  static propagateSwarmImmunity(threatPayload = {}) {
+    return FederatedSwarmLearningEngine.propagateZeroDayImmunity(threatPayload);
+  }
+
+  static getSwarmTelemetry() {
+    return FederatedSwarmLearningEngine.getSwarmNetworkTelemetry();
+  }
+
+  static orchestrateSwarmProject(projectParams = {}) {
+    return SwarmTaskOrchestrator.orchestrateNationalTender(projectParams);
+  }
+
+  /**
+   * V8.0 Pillar 8.1 & 8.2: Embodied Robotics & Autonomous Assembly Line
+   */
+  static initRoboticsSession(params = {}) {
+    return EmbodiedRoboticsController.initializeRoboticsSession(params);
+  }
+
+  static executeRoboticsCommand(commandPayload = {}) {
+    return EmbodiedRoboticsController.executeMechanicalCommand(commandPayload);
+  }
+
+  static runHardwareQc(options = {}) {
+    return AutonomousAssemblyLineDaemon.runHardwareQcCycle(options);
   }
 
   /**

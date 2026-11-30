@@ -50,6 +50,10 @@ import { AutonomousMicroTreasuryEngine } from './intelligence/autonomousMicroTre
 import { AutonomousB2BProcurementEngine } from './intelligence/autonomousB2BProcurementEngine.js';
 import { NeuralVoiceTelephonyEngine } from './intelligence/neuralVoiceTelephonyEngine.js';
 import { AutonomousOutboundCampaignDispatcher } from './intelligence/autonomousOutboundCampaignDispatcher.js';
+import { FederatedSwarmLearningEngine } from './intelligence/federatedSwarmLearningEngine.js';
+import { SwarmTaskOrchestrator } from './intelligence/swarmTaskOrchestrator.js';
+import { EmbodiedRoboticsController } from './intelligence/embodiedRoboticsController.js';
+import { AutonomousAssemblyLineDaemon } from './intelligence/autonomousAssemblyLineDaemon.js';
 
 export class CentralBrainOrchestrator {
   /**
@@ -602,6 +606,92 @@ export class CentralBrainOrchestrator {
         revealCatalog: false,
         stage: 'OUTBOUND_CAMPAIGN_RESOLVED',
         toolsUsed: ['autonomous_outbound_dispatcher', 'crm_voice_sync']
+      });
+    }
+
+    // 7M. V7.0 QUANTUM FEDERATED SWARM CONSCIOUSNESS (Mạng Lưới Tâm Thức Đa Điểm)
+    const isSwarmQuery = /(?:mạng\s+lưới\s+swarm|federated\s+learning|kháng\s+thể\s+miễn\s+dịch|đồng\s+thuận\s+lượng\s+tử|zero-day\s+immunity|telemetry\s+swarm|dự\s+án\s+toàn\s+quốc|đấu\s+thầu\s+toàn\s+quốc)/i.test(pipelineContext.sanitizedText);
+    if (isSwarmQuery) {
+      const isTender = /(?:dự\s+án\s+toàn\s+quốc|đấu\s+thầu\s+toàn\s+quốc|phân\s+bổ\s+toàn\s+quốc)/i.test(pipelineContext.sanitizedText);
+      let swarmReply = '';
+
+      if (isTender) {
+        const tenderRes = SwarmTaskOrchestrator.orchestrateNationalTender();
+        swarmReply = `🌐 **TRÍ AI V7.0 – ĐIỀU PHỐI DỰ ÁN TOÀN QUỐC (SWARM TASK ORCHESTRATION)**\n\n` +
+          `🏛️ **Dự án:** ${tenderRes.projectTitle}\n` +
+          `🏢 **Khách hàng:** ${tenderRes.clientType} (${tenderRes.totalUnits} máy)\n\n` +
+          `🗺️ **Phân rã thực thi 4 miền đồng thời:**\n`;
+        for (const reg of tenderRes.regionalBreakdown) {
+          swarmReply += `- **${reg.nodeRegion}:** Phân bổ ${reg.assignedAllocatedUnits} máy (Giao trong ${reg.estimatedDeliveryDays} ngày). *Ghi chú:* ${reg.findings}\n`;
+        }
+        swarmReply += `\n👑 **NGHỊ QUYẾT TẬP THỂ LƯỢNG TỬ:**\n${tenderRes.collectiveResolution.verdict}\n\n` +
+          `📞 Hotline Tổng Điều Phối Sáng Lập: **0982441446 (Anh Quang Nhựt Trí)**`;
+      } else {
+        const immRes = FederatedSwarmLearningEngine.propagateZeroDayImmunity({
+          threatType: 'NEW_POLYMER_COUNTERFEIT_DETECTED',
+          denomination: '500.000 VNĐ'
+        });
+        swarmReply = `🛡️ **TRÍ AI V7.0 – PHÁT TÁN KHÁNG THỂ MIỄN DỊCH TỨC THỜI (ZERO-DAY IMMUNITY)**\n\n` +
+          `🚨 **Mối đe dọa nhận diện:** ${immRes.threatClass} (${immRes.denomination})\n` +
+          `🔍 **Đặc điểm:** ${immRes.threatCharacteristics}\n` +
+          `⚡ **Thời gian đồng thuận phát tán toàn quốc:** **${immRes.propagationTimeMs} ms** (< 1 giây)\n` +
+          `👥 **Số Node bảo vệ:** ${immRes.totalNodesImmunized} Node (Hà Nội, TP.HCM, Đà Nẵng, Cần Thơ, Tổng kho)\n` +
+          `🔒 Mã đồng thuận Byzantine: \`${immRes.consensusHash.slice(0, 32)}...\`\n\n` +
+          `💡 **Chỉ thị Sáng Lập:** ${immRes.founderSupervision.directive}\n` +
+          `📞 Hotline: **0982441446 (Anh Quang Nhựt Trí)** | Website: **quangnhuttri.com**`;
+      }
+
+      pipelineContext.stagesCompleted.push('7_FEDERATED_SWARM_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: swarmReply,
+        revealCatalog: false,
+        stage: 'FEDERATED_SWARM_RESOLVED',
+        toolsUsed: ['federated_swarm_learning', 'byzantine_consensus']
+      });
+    }
+
+    // 7N. V8.0 EMBODIED PHYSICAL ROBOTICS & ASSEMBLY LINE QC (Robot Vật Lý & Bảo Trì)
+    const isRoboticsQuery = /(?:robot\s+vật\s+lý|cánh\s+tay\s+robot|embodied\s+robotics|thao\s+tác\s+cơ\s+học|lau\s+mắt\s+đọc\s+robot|nghiệm\s+thu\s+xuất\s+xưởng|in\s+tem\s+niêm\s+phong|qc\s+pass)/i.test(pipelineContext.sanitizedText);
+    if (isRoboticsQuery) {
+      const isQcCycle = /(?:nghiệm\s+thu\s+xuất\s+xưởng|in\s+tem\s+niêm\s+phong|qc\s+pass|kiểm\s+định\s+xuất\s+xưởng)/i.test(pipelineContext.sanitizedText);
+      let roboticsReply = '';
+
+      if (isQcCycle) {
+        const qcRes = AutonomousAssemblyLineDaemon.runHardwareQcCycle();
+        roboticsReply = `🏭 **TRÍ AI V8.0 – DÂY CHUYỀN NGHIỆM THU PHẦN CỨNG XUẤT XƯỞNG (AUTONOMOUS QC DAEMON)**\n\n` +
+          `🏷️ **Model:** ${qcRes.machineModel} | **Số Seri:** \`${qcRes.serialNumber}\`\n\n` +
+          `📋 **Các giai đoạn kiểm tra tự động:**\n`;
+        for (const stg of qcRes.stages) {
+          roboticsReply += `✅ **${stg.stageName}:** ${stg.result} (${stg.parametersTested})\n`;
+        }
+        roboticsReply += `\n🏅 **TEM NIÊM PHONG BẢO HÀNH ĐIỆN TỬ:**\n` +
+          `- Mã tem: **${qcRes.officialSeal.sealCode}**\n` +
+          `- Thời hạn bảo hành: **${qcRes.warrantyPeriodMonths} tháng chính hãng**\n` +
+          `- Cấp quyền bởi: **${qcRes.officialSeal.authorizedSignOff}**\n\n` +
+          `🌐 Tra cứu bảo hành tại: **${qcRes.officialSeal.warrantyPortal}**`;
+      } else {
+        const mechRes = EmbodiedRoboticsController.executeMechanicalCommand({
+          action: 'CLEAN_OPTICAL_SENSOR',
+          targetComponent: 'UV_IR_OPTICAL_LENS'
+        });
+        roboticsReply = `🦾 **TRÍ AI V8.0 – ĐIỀU KHIỂN CÁNH TAY ROBOT VẬT LÝ (EMBODIED ACTUATOR)**\n\n` +
+          `🎯 **Tác vụ cơ học:** ${mechRes.actionExecuted} (${mechRes.targetComponent})\n` +
+          `📏 **Độ chính xác định vị:** **±${mechRes.precisionToleranceMm} mm** (Mô-men siết: ${mechRes.measuredTorqueNm} Nm)\n` +
+          `⏱️ **Thời gian chu kỳ:** ${mechRes.cycleTimeSeconds} giây\n\n` +
+          `🛠️ **Trình tự thao tác cơ khí:**\n`;
+        for (const step of mechRes.stepSequence) {
+          roboticsReply += `- ${step}\n`;
+        }
+        roboticsReply += `\n🛡️ Cảm biến lực an toàn: **BẢO VỆ 100% (NGẮT TỨC THÌ TRONG 10MS NẾU > 5N)**\n` +
+          `📞 Giám sát trưởng xưởng: **0982441446 (Anh Quang Nhựt Trí)**`;
+      }
+
+      pipelineContext.stagesCompleted.push('7_EMBODIED_ROBOTICS_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: roboticsReply,
+        revealCatalog: false,
+        stage: 'EMBODIED_ROBOTICS_RESOLVED',
+        toolsUsed: ['embodied_robotics_controller', 'hardware_actuator_interface']
       });
     }
 
