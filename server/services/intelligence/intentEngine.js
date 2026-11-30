@@ -734,9 +734,12 @@ export class IntentEngine {
 
     // 2B-1. DỊCH VỤ THI CÔNG – LẮP ĐẶT – KHẢO SÁT – SỬA CHỮA – BẢO TRÌ
     // (BẮT BUỘC ƯU TIÊN TRƯỚC TRUY VẤN DANH MỤC SẢN PHẨM & AI SALES)
-    const isServiceKeywords = /(?:thi\s+cong|lap\s+dat|khao\s+sat|thao\s+do|di\s+doi|chuyen\s+doi|thao\s+lap|lap\s+rap|sua\s+chua|bao\s+tri|bao\s+duong|ve\s+sinh\s+may)/i.test(unaccented);
+    const hasTonedMilkProduct = /\b(?:sữa|sua\s+tuoi|sua\s+dac|sua\s+bot|sua\s+chua|ca\s+phe\s+sua|tra\s+sua|hop\s+sua|ly\s+sua|coc\s+sua)\b/i.test(originalText) ||
+      /\b(?:sữa|sua\s+chua|sữa\s+chua)\b/i.test(norm);
+
+    const isServiceKeywords = !hasTonedMilkProduct && /(?:thi\s+cong|lap\s+dat|khao\s+sat|thao\s+do|di\s+doi|chuyen\s+doi|thao\s+lap|lap\s+rap|sua\s+chua|bao\s+tri|bao\s+duong|ve\s+sinh\s+may)/i.test(unaccented);
     
-    const isDirectServiceInquiry = /(?:co\s+(?:nhan\s+)?thi\s+cong|thi\s+cong\s+(?:khong|ko|dc\s+khong|duoc\s+khong|tron\s+goi)|co\s+(?:nhan\s+)?lap\s+dat|lap\s+dat\s+(?:khong|ko|tan\s+noi|tai\s+nha|dc\s+khong|duoc\s+khong)|co\s+khao\s+sat|khao\s+sat\s+(?:khong|ko|tan\s+noi|thuc\s+te|cong\s+trinh)|khao\s+sat\s+va\s+lap\s+dat|co\s+(?:nhan\s+)?thao\s+do|co\s+di\s+doi|thao\s+do|di\s+doi|co\s+sua\s+chua|sua\s+chua\s+(?:khong|ko)|co\s+bao\s+tri|bao\s+tri\s+(?:khong|ko|dinh\s+ky)|bao\s+duong\s+khong|chi\s+phi\s+thi\s+cong|gia\s+thi\s+cong|chi\s+phi\s+lap\s+dat|gia\s+lap\s+dat|chi\s+phi\s+khao\s+sat|khao\s+sat\s+co\s+mat\s+phi)/i.test(unaccented);
+    const isDirectServiceInquiry = !hasTonedMilkProduct && /(?:co\s+(?:nhan\s+)?thi\s+cong|thi\s+cong\s+(?:khong|ko|dc\s+khong|duoc\s+khong|tron\s+goi)|co\s+(?:nhan\s+)?lap\s+dat|lap\s+dat\s+(?:khong|ko|tan\s+noi|tai\s+nha|dc\s+khong|duoc\s+khong)|co\s+khao\s+sat|khao\s+sat\s+(?:khong|ko|tan\s+noi|thuc\s+te|cong\s+trinh)|khao\s+sat\s+va\s+lap\s+dat|co\s+(?:nhan\s+)?thao\s+do|co\s+di\s+doi|thao\s+do|di\s+doi|co\s+sua\s+chua|sua\s+chua\s+(?:khong|ko)|co\s+bao\s+tri|bao\s+tri\s+(?:khong|ko|dinh\s+ky)|bao\s+duong\s+khong|chi\s+phi\s+thi\s+cong|gia\s+thi\s+cong|chi\s+phi\s+lap\s+dat|gia\s+lap\s+dat|chi\s+phi\s+khao\s+sat|khao\s+sat\s+co\s+mat\s+phi)/i.test(unaccented);
 
     // Multi-turn context check: customer in an active service consultation session
     const prevHistory = context.conversationHistory || context.history || [];
@@ -1117,7 +1120,10 @@ export class IntentEngine {
       };
     }
 
-    const isPolicyInquiry = !this.isProductPurchase(originalText, norm, unaccented) && /(?:chính sách|chinh sach|thời gian|thoi gian|thời hạn|thoi han|quy định|quy dinh|chế độ|che do)?\s*(?:bảo hành|bao hanh|đổi trả|doi tra|giao hàng|giao hang|phí ship|phi ship|vận chuyển|van chuyen|ship cod|bảo hiểm|bao hiem|đại lý|dai ly|bán buôn|ban buon|bán sỉ|ban si|chiết khấu|chiet khau)\b/i.test(norm);
+    const isPolicyInquiry = !this.isProductPurchase(originalText, norm, unaccented) && (
+      /(?:chính sách|chinh sach|thời gian|thoi gian|thời hạn|thoi han|quy định|quy dinh|chế độ|che do)?\s*(?:bảo hành|bao hanh|đổi trả|doi tra|giao hàng|giao hang|phí ship|phi ship|vận chuyển|van chuyen|ship cod|bảo hiểm|bao hiem|đại lý|dai ly|bán buôn|ban buon|bán sỉ|ban si|chiết khấu|chiet khau)(?:\s|[.,!?;:]|$)/i.test(norm) ||
+      /(?:chinh sach|thoi gian|thoi han|quy dinh|che do)?\s*(?:bao hanh|doi tra|giao hang|phi ship|van chuyen|ship cod|bao hiem|dai ly|ban buon|ban si|chiet khau)\b/i.test(unaccented)
+    );
     if (isPolicyInquiry) {
       return {
         primaryIntent: 'POLICY_INQUIRY',
@@ -1480,14 +1486,14 @@ export class IntentEngine {
 
     // 8. Strict Product Name Candidate Cleaning (Excludes all non-product appointment, schedule, meta terms)
     const cleanedQuery = normText
-      .replace(/(cho tôi|cho em|cho e|tôi|mình|minh|em|anh|chị|lập|xin|cần|bảng báo giá|báo giá|bao gia|chi tiết|giúp|với|nhé|nha|mua|bán|có sẵn|tư vấn|tìm|hỏi|dưới|khoảng|tầm giá|\b\d+\b|triệu|tr|k|nghìn|máy|cái|chiếc|bộ|sản phẩm|có hàng không|co hang khong|số lượng|so luong|sl)/gi, ' ')
+      .replace(/\b(?:cho tôi|cho em|cho e|tôi|mình|minh|em|anh|chị|lập|xin|cần|bảng báo giá|báo giá|bao gia|chi tiết|giúp|với|nhé|nha|mua|bán|có sẵn|tư vấn|tìm|hỏi|dưới|khoảng|tầm giá|\d+|triệu|\btr\b|\bk\b|nghìn|cái|chiếc|bộ|sản phẩm|có hàng không|co hang khong|số lượng|so luong|\bsl\b|shop|bên shop|bên em|bên bạn|có bán|có|không|ko|hông|nào|gì|vậy)\b/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
     const unaccentedClean = this.stripDiacritics(cleanedQuery);
 
     // Blacklist non-product verbs, fillers, conversational particles, service terms, weather terms
-    const NON_PRODUCT_TERMS = /(?:thi cong|lap dat|khao sat|thao do|di doi|sua chua|bao tri|bao duong|ve sinh may|lap rap|thao lap|hen|gap|nhau|ca phe|cafe|uong|an trua|an toi|di an|lich|ranh|trong|nhac|nho|ban|noi chuyen|tam su|thoi tiet|mưa|mua bao|bao so|nhiet do|nang am|troi nang|nang nong|mua lon|mua to|mua phuun|mua dam|chieu nay|ngay mai|toi nay|sang mai|quan 9|long binh|khieu nai|dia chi|bao hanh|giao hang|doi tra|phi ship|gap nhan vien|nguoi that|chuyen vien|so sanh|khac nhau|ho tro truc tiep|cong viec|cuoc hen|ngay nao|thu sau|thu hai|thu ba|thu tu|thu nam|thu bay|chu nhat|tuan nay|hom nay|tuan toi|dat ngay do|chot lich|dat lich|nguoi yeu|ban gai|ban trai|thong minh|danh sach viec|viec can lam|ke hoach|todo|to do|bao cao|doanh thu|de xem|de coi|thu xem|thu coi|xem sao|biet dau|khong ro|chua ro|the nao|ra sao|sao cung duoc|u de xem|uh|um|u|sao|co gi|khong co|chua|roi|thoi|vay|nhi|the|a|ha|day|kia)/i;
+    const NON_PRODUCT_TERMS = /(?:thi cong|lap dat|khao sat|thao do|di doi|sua chua|bao tri|bao duong|ve sinh may|lap rap|thao lap|hen|gap|nhau|ca phe|cafe|uong|an trua|an toi|di an|lich|ranh|trong|nhac|nho|ban|noi chuyen|tam su|thoi tiet|mưa|mua bao|bao so|nhiet do|nang am|troi nang|nang nong|mua lon|mua to|mua phuun|mua dam|chieu nay|ngay mai|toi nay|sang mai|quan 9|long binh|khieu nai|dia chi|bao hanh|giao hang|doi tra|phi ship|gap nhan vien|nguoi that|chuyen vien|so sanh|khac nhau|ho tro truc tiep|cong viec|cuoc hen|ngay nao|thu sau|thu hai|thu ba|thu tu|thu nam|thu bay|chu nhat|tuan nay|hom nay|tuan toi|dat ngay do|chot lich|dat lich|nguoi yeu|ban gai|ban trai|thong minh|danh sach viec|viec can lam|ke hoach|todo|to do|bao cao|doanh thu|de xem|de coi|thu xem|thu coi|xem sao|biet dau|khong ro|chua ro|the nao|ra sao|sao cung duoc|u de xem|uh|um|u|sao|co gi|khong co|chua|roi|thoi|vay|nhi|the|a|ha|day|kia|thong tin|tren mang|ho tro)/i;
 
     const isWeatherCandidate = this.isWeatherInquiry(rawMessage, normText, unaccentedClean);
     const isFinanceCandidate = /(?:chứng\s+khoán|chung\s+khoan|cổ\s+phiếu|co\s+phieu|vn-index|vnindex|vn30|crypto|bitcoin|lãi\s+suất)/i.test(normText);
@@ -1497,8 +1503,9 @@ export class IntentEngine {
 
     const unaccentedMasked = unaccentedClean.replace(/\b(?:kiem\s+tra|tra\s+cuu|dieu\s+tra|tra\s+loi|tra\s+gop|tra\s+hang|trao\s+doi)\b/gi, '___verb___');
     const hasProductSignal = !isWeatherCandidate && !isFinanceCandidate && !isCasualDrink && !isRepairCandidate && !isMaintenanceCandidate && !isSellingCandidate && (!!matchedBrand || !!extractedModelCode || (!!categoryDomain && !isRepairCandidate) || /(?:laptop|may in|may scan|may dem tien|may lanh|tu lanh|man hinh|tivi|tai nghe|chuot|ban phim|tra\b|ca phe|nuoc hoa|muc in|giay in)/i.test(unaccentedMasked));
+    const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|báo giá|giá của|hỏi mua|mua sắm)\b/i.test(normText);
 
-    const isNonProductPhrase = isWeatherCandidate || isFinanceCandidate || isCasualDrink || isRepairCandidate || isMaintenanceCandidate || isSellingCandidate || NON_PRODUCT_TERMS.test(unaccentedClean) || (!hasProductSignal && unaccentedClean.split(' ').length <= 2);
+    const isNonProductPhrase = isWeatherCandidate || isFinanceCandidate || isCasualDrink || isRepairCandidate || isMaintenanceCandidate || isSellingCandidate || NON_PRODUCT_TERMS.test(unaccentedClean) || (!hasProductSignal && !hasExplicitBuyOrQuote);
     // If it has non-product terms, name declaration, or broad category, resolvedProductName MUST be null!
     let resolvedProductName = (isNonProductPhrase || isBroadCategory || (isNameDeclaration && !extractedModelCode)) && !extractedModelCode ? null : (cleanedQuery || null);
 

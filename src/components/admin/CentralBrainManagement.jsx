@@ -19,6 +19,7 @@ import {
   DollarSign,
   Server
 } from 'lucide-react';
+import { QuantumEngineTab } from './QuantumEngineTab.jsx';
 
 export const CentralBrainManagement = ({ orgId = 'org_default' }) => {
   const [subTab, setSubTab] = useState('overview'); // 'overview' | 'tools' | 'memory' | 'telemetry' | 'playground'
@@ -177,6 +178,7 @@ export const CentralBrainManagement = ({ orgId = 'org_default' }) => {
         <div className="flex items-center space-x-2 mt-6 pt-4 border-t border-cyan-500/20 overflow-x-auto no-scrollbar text-xs font-bold">
           {[
             { id: 'overview', label: 'Tổng Quan & 6 Engine', icon: Activity },
+            { id: 'quantum', label: 'Quantum Engine V1 (5 Tư Duy)', icon: Sparkles },
             { id: 'tools', label: 'Bộ Điều Phối Công Cụ (8 Tools)', icon: Layers },
             { id: 'memory', label: 'Trí Nhớ Khách Hàng (Memory)', icon: Database },
             { id: 'telemetry', label: 'Nhật Ký Telemetry & Độ Trễ', icon: Clock },
@@ -307,6 +309,11 @@ export const CentralBrainManagement = ({ orgId = 'org_default' }) => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* 1B. QUANTUM ENGINE V1 TAB */}
+      {subTab === 'quantum' && (
+        <QuantumEngineTab orgId={orgId} />
       )}
 
       {/* 2. TOOLS TAB */}

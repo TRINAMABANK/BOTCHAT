@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Send, Trash2, RotateCcw, Sparkles, User, Bot, CheckCircle2, ShieldCheck, Phone, ChevronDown } from 'lucide-react';
+import { QuantumThoughtCard, parseQuantumContent } from './QuantumThoughtCard';
 
 export const ChatStreamWindow = ({
   messages = [],
@@ -142,10 +143,14 @@ export const ChatStreamWindow = ({
                     : 'bg-slate-800/90 text-slate-100 border border-slate-700/70 rounded-tl-none'
                 }`}
               >
-                {/* Formatted Markdown Content */}
-                <div className="whitespace-pre-wrap break-words prose prose-invert prose-sm">
-                  {msg.content}
-                </div>
+                {/* Formatted Content: Quantum Thought Card or Standard Markdown */}
+                {!isUser && parseQuantumContent(msg.content) ? (
+                  <QuantumThoughtCard text={msg.content} />
+                ) : (
+                  <div className="whitespace-pre-wrap break-words prose prose-invert prose-sm">
+                    {msg.content}
+                  </div>
+                )}
 
                 {/* Lead Confirmation Card if Lead created in message */}
                 {msg.metadata?.leadCreated && (

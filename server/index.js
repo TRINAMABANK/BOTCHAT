@@ -718,6 +718,22 @@ app.post('/api/leads', async (req, res) => {
       finalSummary
     ]);
 
+    CrmLeadService.notifyLeadToOwner({
+      db,
+      lead: {
+        id,
+        customer_name: customer_name.trim(),
+        phone: phoneClean,
+        email: email ? email.trim() : null,
+        product_name: finalProductName,
+        quantity: parseInt(quantity, 10) || 1,
+        customer_requirement: customer_requirement || 'Yêu cầu tư vấn',
+        website_source: website_source || 'TRÍ AI Sales Web Interface',
+        conversation_summary: finalSummary,
+        notes: notes || ''
+      }
+    });
+
     res.json({
       success: true,
       message: 'Tạo Lead CRM thành công! Chủ nhân sẽ sớm liên hệ.',

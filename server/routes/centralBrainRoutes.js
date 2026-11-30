@@ -17,6 +17,8 @@ import { IntentEngine } from '../services/intelligence/intentEngine.js';
 import { ReasoningEngine } from '../services/intelligence/reasoningEngine.js';
 import { CentralBrainService } from '../services/centralBrainService.js';
 import { requireAdmin } from '../middleware/authMiddleware.js';
+import { QuantumTelemetryService } from '../services/quantum/quantumTelemetryService.js';
+import { QuantumEngineAdapter } from '../services/adapters/quantumEngineAdapter.js';
 
 const router = express.Router();
 
@@ -234,6 +236,46 @@ router.post('/playground', async (req, res) => {
         },
         executionResult
       }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 7. Quantum Engine Telemetry & Analysis History (TRÍ AI QUANTUM ENGINE V1)
+router.get('/quantum/status', async (req, res) => {
+  try {
+    const orgId = req.orgId || req.query.orgId || 'org_default';
+    const isEnabled = QuantumEngineAdapter.isEnabled();
+    const telemetry = await QuantumTelemetryService.getTelemetryStats(orgId);
+
+    res.json({
+      success: true,
+      data: {
+        isEnabled,
+        capabilities: {
+          Q1: { code: 'Q1', name: 'Multi-Hypothesis Engine', status: isEnabled ? 'READY' : 'STANDBY' },
+          Q2: { code: 'Q2', name: 'Deep Reasoning Engine', status: isEnabled ? 'READY' : 'STANDBY' },
+          Q3: { code: 'Q3', name: 'Adversarial Review Engine', status: isEnabled ? 'READY' : 'STANDBY' },
+          Q4: { code: 'Q4', name: 'Evidence Verification Engine', status: isEnabled ? 'READY' : 'STANDBY' },
+          Q5: { code: 'Q5', name: 'Decision Optimization Engine', status: isEnabled ? 'READY' : 'STANDBY' }
+        },
+        telemetry: telemetry.summary,
+        recentLogs: telemetry.recentLogs
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/quantum/toggle', async (req, res) => {
+  try {
+    const { enabled } = req.body;
+    process.env.ENABLE_QUANTUM_ENGINE = enabled ? 'true' : 'false';
+    res.json({
+      success: true,
+      isEnabled: QuantumEngineAdapter.isEnabled()
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

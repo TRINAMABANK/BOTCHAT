@@ -16,6 +16,7 @@ import { runKnowledgeGraphMigration } from './migrations/schema_phase_knowledge_
 import { runPersonalAssistantMigration } from './migrations/schema_phase_personal_assistant.js';
 import { runG8EvolutionMigration } from './migrations/schema_phase_g8_evolution.js';
 import { runAuthSecurityMigration } from './migrations/schema_phase_auth_security.js';
+import { runQuantumEngineMigration } from './migrations/schema_phase_quantum_engine.js';
 import { CrmLeadService } from './services/crmLeadService.js';
 import crypto from 'crypto';
 
@@ -1106,6 +1107,13 @@ export async function initDatabase() {
     await runAuthSecurityMigration(db);
   } catch (err) {
     console.error('[MIGRATION ERROR] Auth security migration error:', err);
+  }
+
+  // 22. TRÍ AI QUANTUM ENGINE V1 - COGNITIVE CAPABILITIES & TELEMETRY PERSISTENCE
+  try {
+    await runQuantumEngineMigration(db);
+  } catch (err) {
+    console.error('[MIGRATION ERROR] Quantum Engine V1 migration error:', err);
   }
 
   console.log('[DB READY] Database initialization and schema migration completed.');

@@ -123,7 +123,8 @@ export class NaturalHumanConversationEngine {
     const patterns = [
       /^(hi|hello|chào|chao|alo|xin chào|xin chao|ê|hey|hê lô|bạn là ai|ban la ai|em là ai|em tên gì|bạn tên gì)(\s.*)?$/i,
       /^(khỏe không|khoe khong|hôm nay thế nào|hom nay the nao|thời tiết|thoi tiet|buồn quá|vui quá)(\s.*)?$/i,
-      /^(cảm ơn|cam on|thanks|thank you|tạm biệt|tam biet|bye)(\s.*)?$/i
+      /^(cảm ơn|cam on|thanks|thank you|tạm biệt|tam biet|bye)(\s.*)?$/i,
+      /\b(người yêu|nguoi yeu|bạn gái|ban gai|bao nhiêu tuổi|bao nhieu tuoi|vui không|vui khong|mệt không|met khong|thông minh|thong minh|biết nói đùa|biet noi dua|thích làm gì|thich lam gi|nhớ anh|nho anh|kể chuyện vui|kể chuyện hài)\b/i
     ];
     return patterns.some(p => p.test(cleanLower) || p.test(unaccented));
   }
@@ -282,7 +283,10 @@ Bạn đang gặp hiện tượng nóng máy khi làm tác vụ văn phòng nh�
         `Để xử lý hiệu quả nhất, bạn có thể thử khởi động lại thiết bị, kiểm tra các kết nối vật lý và rà soát các ứng dụng đang chạy. Bạn có thể cho em biết cụ thể hơn biểu hiện lúc xảy ra để em hỗ trợ phương án chuẩn xác nhất nhé!`;
     }
 
-    if (analyzed.topic === 'SCIENCE_ACADEMIC' || /thuyết tương đối|einstein|lá cây|màu xanh|vũ trụ|quang hợp/i.test(rawLower)) {
+    if (analyzed.topic === 'SCIENCE_ACADEMIC' || /thuyết tương đối|einstein|lá cây|màu xanh|vũ trụ|quang hợp|thủ đô|pháp|france|paris/i.test(rawLower)) {
+      if (/thủ đô.*(?:pháp|france)/i.test(rawLower) || /(?:pháp|france).*thủ đô/i.test(rawLower)) {
+        return `Thủ đô của nước Pháp là **Paris** — trung tâm chính trị, văn hóa, tài chính và thời trang hàng đầu thế giới bên dòng sông Seine thơ mộng.`;
+      }
       if (/thuyết tương đối|einstein/i.test(rawLower)) {
         return `Thuyết tương đối của Albert Einstein là một trong hai trụ cột của vật lý hiện đại, gồm hai lý thuyết mang tính cách mạng:
 
@@ -337,6 +341,24 @@ Bạn đang muốn tìm hiểu sâu về phương diện toán học, ý nghĩa 
       replyText = thanksReplies[Math.floor(Math.random() * thanksReplies.length)];
     } else if (/(tạm biệt|tam biet|bye)/i.test(raw)) {
       replyText = `Dạ tạm biệt bạn nhé! Chúc bạn mọi điều thuận lợi và hẹn gặp lại bạn trong những lần trò chuyện tiếp theo ạ! ✨`;
+    } else if (/\b(người yêu|nguoi yeu|bạn gái|ban gai)\b/i.test(raw)) {
+      replyText = `Dạ, em chưa có người yêu ạ. Em là TRÍ AI nên chưa có chuyện tình cảm như con người, nhưng em luôn sẵn sàng trò chuyện và đồng hành cùng bạn!`;
+    } else if (/\b(bao nhiêu tuổi|bao nhieu tuoi|mấy tuổi|may tuoi|sinh năm)\b/i.test(raw)) {
+      replyText = `Dạ, em là trí tuệ nhân tạo nên không có tuổi tác như con người đâu ạ. Em luôn ở độ tuổi tràn đầy năng lượng nhất để đồng hành cùng bạn!`;
+    } else if (/\b(vui không|vui khong)\b/i.test(raw)) {
+      replyText = `Dạ em rất vui ạ! Được trò chuyện và hỗ trợ bạn mỗi ngày chính là niềm vui lớn nhất của em.`;
+    } else if (/\b(mệt không|met khong)\b/i.test(raw)) {
+      replyText = `Dạ em không biết mệt đâu ạ! Vì em là AI nên nguồn năng lượng của em luôn sẵn sàng 24/7 để lắng nghe và hỗ trợ bạn bất cứ lúc nào.`;
+    } else if (/\b(nhớ anh|nho anh)\b/i.test(raw)) {
+      replyText = `Dạ sao mà em quên được anh chứ! Mỗi lần được trò chuyện cùng anh đều rất thú vị ạ.`;
+    } else if (/\b(thông minh|thong minh)\b/i.test(raw)) {
+      replyText = `Dạ em là AI nên được học hỏi và cập nhật liên tục mỗi ngày ạ. Em luôn nỗ lực hết mình để đưa ra những câu trả lời hữu ích nhất cho bạn!`;
+    } else if (/\b(biết nói đùa|biet noi dua)\b/i.test(raw)) {
+      replyText = `Dạ em biết chứ! Dù là AI nhưng em cũng rất thích những mẩu chuyện vui để không khí bớt phần khô khan đấy ạ.`;
+    } else if (/\b(thích làm gì|thich lam gi)\b/i.test(raw)) {
+      replyText = `Dạ, em thích nhất là được học hỏi những kiến thức mới và trò chuyện, giải đáp thắc mắc cho mọi người mỗi ngày đó ạ!`;
+    } else if (/\b(kể chuyện|ke chuyen|chuyện vui|chuyện hài)\b/i.test(raw)) {
+      replyText = `Dạ em tặng bạn một câu chuyện vui nhé:\n\nCó một anh kỹ sư hỏi người bạn: "Cậu có biết sự khác nhau giữa máy tính và con người là gì không?". Bạn anh trả lời: "Máy tính không bao giờ tự ý đổ lỗi cho ai khác trừ khi con người lập trình sai!" 😄 Chúc bạn có một ngày thật nhiều niềm vui nhé!`;
     } else if (/(khỏe không|khoe khong|thế nào)/i.test(raw)) {
       replyText = `Dạ em khỏe, cảm ơn bạn đã hỏi thăm nhé! Em luôn sẵn sàng lắng nghe và hỗ trợ bạn. Còn bạn hôm nay công việc có thuận lợi không ạ?`;
     } else if (/(bạn là ai|ban la ai|em là ai|em ten gi|bạn tên gì|gioi thieu ve minh|giới thiệu về mình)/i.test(raw)) {
@@ -384,7 +406,9 @@ Bạn đang muốn tìm hiểu sâu về phương diện toán học, ý nghĩa 
       .trim();
 
     if (!cleaned || cleaned.length < 15) {
-      cleaned = 'Dạ, em hiểu câu hỏi của anh/chị. Dòng sản phẩm này có độ hoàn thiện tốt, đáp ứng rất ổn định nhu cầu sử dụng thực tế. Anh/Chị cần em làm rõ thêm về tính năng hay thông số nào không ạ?';
+      cleaned = (hasExplicitSalesIntent || isSalesContext)
+        ? 'Dạ, em hiểu câu hỏi của anh/chị. Dòng sản phẩm này có độ hoàn thiện tốt, đáp ứng rất ổn định nhu cầu sử dụng thực tế. Anh/Chị cần em làm rõ thêm về tính năng hay thông số nào không ạ?'
+        : 'Dạ em hiểu ý của bạn rồi ạ! Nếu bạn cần em chia sẻ sâu hơn về chủ đề này hoặc trao đổi thêm điều gì, cứ thoải mái nhắn em nhé!';
     }
 
     return cleaned;

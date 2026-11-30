@@ -22,6 +22,24 @@ export class EngineeringDomainHandler {
   static analyze(query = '', context = {}) {
     const q = query.toLowerCase();
 
+    // 0. AI & Neural Network Architecture
+    if (/(?:ai hoạt động|trí tuệ nhân tạo|machine learning|deep learning|máy học|thuật toán|llm)/i.test(q)) {
+      return {
+        specialization: 'ARTIFICIAL_INTELLIGENCE_ARCHITECTURE',
+        title: 'Nguyên Lý Vận Hành Của Trí Tuệ Nhân Tạo & Mô Hình Ngôn Ngữ Lớn (LLM)',
+        technicalSpecifications: [
+          'Kiến trúc mạng nơ-ron Transformer: Sử dụng cơ chế Self-Attention để tính toán trọng số tương quan giữa các token trong ngữ cảnh đa chiều.',
+          'Quá trình huấn luyện 3 giai đoạn: Pre-training (học tự giám sát trên kho dữ liệu khổng lồ) -> SFT (Supervised Fine-Tuning theo chỉ dẫn chuyên gia) -> RLHF/DPO (Căn chỉnh hành vi theo giá trị con người).',
+          'Khả năng tính toán tăng tốc: Xử lý song song ma trận trên các cụm GPU/NPU chuyên dụng thông qua các phép toán tensor.'
+        ],
+        engineeringRecommendations: [
+          'Ứng dụng AI vào tự động hóa quy trình nghiệp vụ cần kết hợp cơ chế kiểm soát chất lượng (Quality Gate) và xác thực dữ liệu nguồn (Grounding).',
+          'Sử dụng kiến trúc RAG (Retrieval-Augmented Generation) để cung cấp tri thức thời gian thực và ngăn ngừa hiện tượng ảo giác (hallucination).'
+        ],
+        suggestedNextStep: 'Bạn có thể tìm hiểu thêm về cách TRÍ AI ứng dụng các mô hình ngôn ngữ kết hợp Central Brain 6 tầng để tư vấn tự động.'
+      };
+    }
+
     // 1. Laptop & Silicon Architecture
     if (q.includes('laptop') || q.includes('thinkpad') || q.includes('core ultra') || q.includes('cpu') || q.includes('ram')) {
       return {

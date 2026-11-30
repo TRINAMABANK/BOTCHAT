@@ -15,9 +15,12 @@ import { createRequire } from 'module';
 import db from '../db.js';
 import { RagService } from '../services/ragService.js';
 import { ExcelParser } from '../services/parsers/excelParser.js';
+import { MultiDocParser } from '../services/parsers/multiDocParser.js';
 import { WebSearchService } from '../services/webSearchService.js';
 import { CentralBrainService } from '../services/centralBrainService.js';
 import { requireAdmin } from '../middleware/authMiddleware.js';
+import { isSafePublicUrl } from '../utils/ssrfProtection.js';
+import * as cheerio from 'cheerio';
 
 const require = createRequire(import.meta.url);
 const pdfParse = require('pdf-parse');
@@ -116,7 +119,7 @@ router.post('/documents/upload', async (req, res) => {
       rawText,
       scope = 'global',
       orgId = 'org_default',
-      approvalStatus = 'PENDING_REVIEW'
+      approvalStatus = 'APPROVED'
     } = req.body;
 
     // Enforce Tenant Isolation: authenticated admin orgId overrides unverified client input
@@ -142,10 +145,31 @@ router.post('/documents/upload', async (req, res) => {
       const filePath = path.join(docsUploadDir, savedFileName);
       fs.writeFileSync(filePath, buffer);
 
+      // Persist structured sheets & rows for exact computations
       const parsedExcel = await ExcelParser.parseAndPersist(buffer, {
         title: docTitle,
         orgId: effectiveOrgId
       });
+
+      // ALSO parse textual tables and ingest into RAG chunks so Central Brain can retrieve product lists and rows
+      let ragIngested = null;
+      try {
+        const parsedText = await MultiDocParser.parseExcel(buffer, fileName || 'data.xlsx');
+        if (parsedText && parsedText.text) {
+          ragIngested = await RagService.ingestDocument({
+            title: docTitle,
+            fileType: ext,
+            filePath,
+            content: parsedText.text,
+            orgId: effectiveOrgId,
+            scope,
+            approvalStatus: 'APPROVED',
+            pageCount: parsedText.pageCount || 1
+          });
+        }
+      } catch (xlRagErr) {
+        console.warn('[EXCEL RAG INGESTION WARNING]', xlRagErr.message);
+      }
 
       return res.json({
         success: true,
@@ -153,11 +177,13 @@ router.post('/documents/upload', async (req, res) => {
         documentId: parsedExcel.documentId,
         title: docTitle,
         sheetCount: parsedExcel.sheetCount,
-        sheets: parsedExcel.sheets
+        sheets: parsedExcel.sheets,
+        totalChunks: ragIngested?.totalChunks || 0,
+        status: 'READY'
       });
     }
 
-    // 2. Text / PDF / DOC document
+    // 2. Text / PDF / DOC / DOCX document
     let contentToIngest = rawText || '';
     let pageCount = 1;
     let savedFilePath = null;
@@ -171,24 +197,17 @@ router.post('/documents/upload', async (req, res) => {
       savedFilePath = path.join(docsUploadDir, savedFileName);
       fs.writeFileSync(savedFilePath, fileBuffer);
 
-      if (ext === 'pdf') {
-        try {
-          const pdfData = await pdfParse(fileBuffer);
-          contentToIngest = pdfData.text || '';
-          pageCount = pdfData.numpages || 1;
-        } catch (pdfErr) {
-          console.warn('[PDF PARSE PRIMARY FAILED]', pdfErr.message);
-          try {
-            const latinBuf = Buffer.from(fileBuffer.toString('binary'), 'binary');
-            const pdfData2 = await pdfParse(latinBuf);
-            contentToIngest = pdfData2.text || '';
-            pageCount = pdfData2.numpages || 1;
-          } catch (e2) {
-            console.error('[PDF PARSE FALLBACK FAILED]', e2.message);
-            contentToIngest = fileBuffer.toString('utf-8');
-          }
+      // Use MultiDocParser to accurately parse PDF, DOCX (mammoth), DOC, TXT, MD
+      try {
+        const parsed = await MultiDocParser.parseDocument(fileBuffer, ext, fileName || `doc.${ext}`);
+        if (parsed && parsed.success && parsed.text) {
+          contentToIngest = parsed.text;
+          pageCount = parsed.pageCount || 1;
+        } else {
+          contentToIngest = fileBuffer.toString('utf-8');
         }
-      } else {
+      } catch (parseErr) {
+        console.warn('[DOC PARSE MULTI FAILED]', parseErr.message);
         contentToIngest = fileBuffer.toString('utf-8');
       }
     }
@@ -197,6 +216,7 @@ router.post('/documents/upload', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Tài liệu không có nội dung văn bản hợp lệ hoặc không trích xuất được chữ.' });
     }
 
+    const effectiveApproval = approvalStatus || 'APPROVED';
     const ingested = await RagService.ingestDocument({
       title: docTitle,
       fileType: ext,
@@ -204,13 +224,14 @@ router.post('/documents/upload', async (req, res) => {
       content: contentToIngest,
       orgId: effectiveOrgId,
       scope,
-      approvalStatus,
+      approvalStatus: effectiveApproval,
       pageCount
     });
 
     res.json({
       success: true,
       type: 'text_document',
+      status: 'READY',
       ...ingested
     });
   } catch (err) {
@@ -308,37 +329,135 @@ router.get('/sources', async (req, res) => {
 router.post('/sources/crawl', async (req, res) => {
   try {
     const { url, title, orgId = 'org_default' } = req.body;
-    if (!url) {
-      return res.status(400).json({ success: false, error: 'Thiếu URL nguồn cần crawl' });
+    if (!url || typeof url !== 'string' || !url.trim()) {
+      return res.status(400).json({ success: false, error: 'Thiếu URL nguồn cần cào dữ liệu' });
     }
 
-    // Crawl web content
-    const webData = await WebSearchService.search(url, 1);
-    const sourceTitle = title || `Nguồn Web: ${new URL(url).hostname}`;
+    // 1. SSRF Protection: Check URL safety and DNS resolution
+    const ssrfCheck = await isSafePublicUrl(url.trim());
+    if (!ssrfCheck.safe) {
+      return res.status(400).json({ success: false, error: `Bảo vệ SSRF: ${ssrfCheck.reason}` });
+    }
+
+    const targetUrl = ssrfCheck.cleanUrl || url.trim();
+
+    // 2. Fetch real webpage content with timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+    let response;
+    try {
+      response = await fetch(targetUrl, {
+        method: 'GET',
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 TRÍ-AI-Crawler/2027.1',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.7',
+          'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7'
+        },
+        signal: controller.signal
+      });
+    } catch (fetchErr) {
+      clearTimeout(timeoutId);
+      const isTimeout = fetchErr.name === 'AbortError';
+      return res.status(400).json({
+        success: false,
+        error: isTimeout ? 'Hết thời gian chờ kết nối trang web (Timeout 12s)' : `Lỗi kết nối website: ${fetchErr.message}`
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!response.ok) {
+      return res.status(400).json({
+        success: false,
+        error: `Trang web phản hồi mã lỗi HTTP ${response.status} (${response.statusText})`
+      });
+    }
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('text/html') && !contentType.includes('text/plain') && !contentType.includes('application/xhtml+xml')) {
+      return res.status(400).json({
+        success: false,
+        error: `Định dạng dữ liệu (${contentType}) không được hỗ trợ để đọc nội dung bài viết`
+      });
+    }
+
+    const html = await response.text();
+    if (!html || html.length < 50) {
+      return res.status(400).json({ success: false, error: 'Trang web trả về nội dung rỗng' });
+    }
+
+    // 3. Parse HTML and extract clean readable article content
+    const $ = cheerio.load(html);
+
+    // Remove noise: scripts, styles, navigations, footers, headers, forms, ads
+    $('script, style, noscript, nav, footer, header, svg, iframe, form, .ad, .ads, .banner, .advertisement, #cookie-banner').remove();
+
+    const pageTitle = title || $('title').text().trim() || $('h1').first().text().trim() || `Nguồn Web: ${new URL(targetUrl).hostname}`;
+
+    // Extract headings, paragraphs, and tables
+    const contentParts = [];
+    const mainContainer = $('main, article, #content, .content, #main, .post-content, .entry-content, body').first();
+
+    mainContainer.find('h1, h2, h3, h4, p, li, table').each((_, el) => {
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'table') {
+        const tableRows = [];
+        $(el).find('tr').each((_, tr) => {
+          const cells = [];
+          $(tr).find('th, td').each((_, td) => {
+            cells.push($(td).text().replace(/\s+/g, ' ').trim());
+          });
+          if (cells.length > 0) tableRows.push(cells.join(' | '));
+        });
+        if (tableRows.length > 0) {
+          contentParts.push(tableRows.join('\n'));
+        }
+      } else {
+        const text = $(el).text().replace(/\s+/g, ' ').trim();
+        if (text && text.length > 15) {
+          contentParts.push(text);
+        }
+      }
+    });
+
+    const fullExtractedContent = contentParts.length > 0
+      ? contentParts.join('\n\n')
+      : $('body').text().replace(/\s+/g, ' ').trim();
+
+    if (!fullExtractedContent || fullExtractedContent.length < 40) {
+      return res.status(400).json({
+        success: false,
+        error: 'Không trích xuất được văn bản có ý nghĩa từ trang web (trang có thể yêu cầu JavaScript/SPA hoặc chặn bot)'
+      });
+    }
+
     const now = new Date().toISOString();
     const sourceId = `src_${randomUUID()}`;
 
-    const snippet = webData.results?.[0]?.snippet || `Nguồn crawl từ ${url}`;
-
+    // 4. Save to knowledge_sources
     await db.run(`
       INSERT INTO knowledge_sources (id, title, type, content, metadata_json, is_active, created_at)
       VALUES (?, ?, 'url', ?, ?, 1, ?)
-    `, [sourceId, sourceTitle, snippet, JSON.stringify({ url }), now]);
+    `, [sourceId, pageTitle, fullExtractedContent.slice(0, 1500), JSON.stringify({ url: targetUrl, contentLength: fullExtractedContent.length }), now]);
 
-    // Also ingest into knowledge base
+    // 5. Ingest into RAG with APPROVED status
     const ingested = await RagService.ingestDocument({
-      title: sourceTitle,
+      title: pageTitle,
       fileType: 'url',
-      content: `${sourceTitle}\nURL: ${url}\n\n${snippet}`,
+      content: `TIÊU ĐỀ: ${pageTitle}\nNGUỒN URL: ${targetUrl}\n\n${fullExtractedContent}`,
       orgId,
-      scope: 'global'
+      scope: 'global',
+      approvalStatus: 'APPROVED'
     });
 
     res.json({
       success: true,
       sourceId,
-      title: sourceTitle,
-      ingestedChunks: ingested.totalChunks
+      title: pageTitle,
+      ingestedChunks: ingested.totalChunks,
+      status: 'READY',
+      extractedLength: fullExtractedContent.length
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

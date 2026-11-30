@@ -50,6 +50,14 @@ import { UnifiedMemoryCore, TRUTH_TYPES } from './intelligence/unifiedMemoryCore
 import { AutonomyApprovalEngine } from './intelligence/autonomyApprovalEngine.js';
 import { CentralBrainOrchestrator } from './centralBrainOrchestrator.js';
 import { FounderIdentityEngine, FOUNDER_INFO } from './identity/founderIdentityEngine.js';
+import { QuantumEngineAdapter } from './adapters/quantumEngineAdapter.js';
+import { VerifyAndControlEngine } from './intelligence/verifyAndControlEngine.js';
+import { InternalMonologueEngine } from './intelligence/internalMonologueEngine.js';
+import { AutonomousCognitiveDaemon } from './intelligence/autonomousCognitiveDaemon.js';
+import { DigitalCoFounderCouncil } from './intelligence/digitalCoFounderCouncil.js';
+import { MarketRadarEngine } from './intelligence/marketRadarEngine.js';
+import { HardwareVisionIntuition } from './intelligence/hardwareVisionIntuition.js';
+import { AutoGeneticHealingEngine } from './intelligence/autoGeneticHealingEngine.js';
 
 /**
  * Clean unwanted search engine links and placeholder citation artifacts
@@ -127,7 +135,7 @@ export const CENTRAL_BRAIN_TOOLS = [
     type: 'function',
     function: {
       name: 'search_knowledge_base',
-      description: 'CHỈ DÙNG khi người dùng hỏi rõ về tài liệu quy chuẩn, quy trình, chính sách, quy chế hoặc văn bản pháp quy nội bộ. TUYỆT ĐỐI KHÔNG dùng khi tư vấn bán hàng, hỏi mua sản phẩm hoặc hỏi giá.',
+      description: 'Tra cứu thông tin, dữ liệu, quy định, hướng dẫn, chính sách và tài liệu tri thức đã được nạp vào hệ thống (PDF, Word, Excel, Website). Hãy gọi tool này khi người dùng hỏi thông tin cần đối chiếu với tài liệu hoặc kiến thức đã nạp.',
       parameters: {
         type: 'object',
         properties: {
@@ -203,13 +211,176 @@ export const CENTRAL_BRAIN_TOOLS = [
 
 export class CentralBrainService {
   /**
+   * Run Latent Autonomous Cognitive Contemplation Daemon (Level 5 Transcendent Core)
+   */
+  static async runAutonomousCognitiveDaemon(options = {}) {
+    return await AutonomousCognitiveDaemon.contemplateBusinessOpportunities(options);
+  }
+
+  /**
+   * V4.0 Pillar 1: Convene Digital Co-Founder Council (5-Agent Swarm)
+   */
+  static conveneCoFounderCouncil(params = {}) {
+    return DigitalCoFounderCouncil.conveneCouncil(params);
+  }
+
+  /**
+   * V4.0 Pillar 2: Scan 24/7 Market Radar & Competitor Intelligence
+   */
+  static scanMarketRadar(options = {}) {
+    return MarketRadarEngine.scanMarket(options);
+  }
+
+  /**
+   * V4.0 Pillar 3: Hardware Multi-Modal Vision & Diagnostic Intuition
+   */
+  static diagnoseHardwareVision(payload = {}) {
+    return HardwareVisionIntuition.diagnoseHardware(payload);
+  }
+
+  /**
+   * V4.0 Pillar 4: Auto-Genetic Healing Engine (Post-Mortem Lost Lead Recovery)
+   */
+  static async runAutoGeneticHealing(options = {}) {
+    return await AutoGeneticHealingEngine.runPostMortemAnalysis(options);
+  }
+
+  /**
    * Main entry point for One Brain conversation processing (with persistence & active context tracking)
    */
   static async processChat(params = {}) {
+    const startTime = Date.now();
     const res = await this._processChatInternal(params);
+
+    // Guaranteed Lead Capture & Telegram Push Notification on ANY message with phone number
+    const msg = (params.message || '').trim();
+    const phone = CrmLeadService.extractPhoneNumber(msg);
+    if (phone) {
+      try {
+        const enrichedLead = await CrmLeadService.enrichLeadData({
+          customerName: params.customerInfo?.name || `Khách ${phone}`,
+          phone,
+          email: params.customerInfo?.email || null,
+          conversationId: params.conversationId,
+          currentMessage: msg,
+          activeProduct: params.selectedProduct || res?.recommendedProduct || null,
+          db,
+          source: 'TRÍ AI Humanoid Widget',
+          widgetId: 'WIDGET_HUMANOID_V1'
+        });
+
+        // Check if lead already exists in this conversation
+        const existingLead = await db.get(
+          'SELECT id FROM leads WHERE conversation_id = ? AND phone = ?',
+          [params.conversationId, phone]
+        );
+
+        if (!existingLead) {
+          await db.run(
+            `INSERT INTO leads (
+              id, customer_name, phone, email, product_id, product_name, quantity, customer_requirement,
+              conversation_id, website_source, widget_id, consent_to_contact, created_time, lead_status, notes, updated_at,
+              brand, model, products_json, conversation_summary
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              enrichedLead.id,
+              enrichedLead.customer_name,
+              enrichedLead.phone,
+              enrichedLead.email,
+              enrichedLead.product_id,
+              enrichedLead.product_name,
+              enrichedLead.quantity,
+              enrichedLead.customer_requirement,
+              enrichedLead.conversation_id,
+              enrichedLead.website_source,
+              enrichedLead.widget_id,
+              enrichedLead.consent_to_contact,
+              enrichedLead.created_time,
+              enrichedLead.lead_status,
+              enrichedLead.notes,
+              enrichedLead.updated_at,
+              enrichedLead.brand,
+              enrichedLead.model,
+              enrichedLead.products_json,
+              enrichedLead.conversation_summary
+            ]
+          );
+        } else {
+          await db.run(
+            `UPDATE leads SET
+              customer_name = ?,
+              product_name = ?,
+              customer_requirement = ?,
+              notes = ?,
+              conversation_summary = ?,
+              updated_at = ?
+            WHERE id = ?`,
+            [
+              enrichedLead.customer_name,
+              enrichedLead.product_name,
+              enrichedLead.customer_requirement,
+              enrichedLead.notes,
+              enrichedLead.conversation_summary,
+              enrichedLead.updated_at,
+              existingLead.id
+            ]
+          );
+        }
+
+        const capturedLead = {
+          id: existingLead ? existingLead.id : enrichedLead.id,
+          name: enrichedLead.customer_name,
+          phone: enrichedLead.phone,
+          product: enrichedLead.product_name,
+          brand: enrichedLead.brand,
+          model: enrichedLead.model,
+          products_json: enrichedLead.products_json,
+          quantity: enrichedLead.quantity,
+          status: enrichedLead.lead_status
+        };
+
+        if (res && typeof res === 'object') {
+          if (!res.leadCreated) res.leadCreated = capturedLead;
+          res.leadCaptured = true;
+        }
+
+        // Fire Telegram & In-App push notification to Anh Trí
+        CrmLeadService.notifyLeadToOwner({ db, lead: enrichedLead });
+        console.log(`[CENTRAL BRAIN CRM] Lead auto-captured & Telegram alert dispatched: ${capturedLead.id} (${phone})`);
+      } catch (leadErr) {
+        console.warn('[LEAD CAPTURE GUARANTEE ERROR]', leadErr.message);
+      }
+    }
+
     if (res && res.reply && params.conversationId) {
       await this._persistAssistantMessage(params.conversationId, res.reply, res.recommendedProduct);
     }
+
+    // Section VIII: Structured Routing Audit Log (Zero Sensitive Data)
+    try {
+      const intentInfo = res?.intentResult || params?.intentResult || null;
+      console.log('[ROUTING AUDIT LOG]', JSON.stringify({
+        conversationId: params.conversationId || 'anonymous',
+        tenantId: params.orgId || 'org_default',
+        intent: intentInfo?.primaryIntent || res?.stage || 'UNKNOWN',
+        domain: intentInfo?.domain || 'GENERAL',
+        confidence: intentInfo?.confidence || 1.0,
+        entities: {
+          productName: intentInfo?.slots?.productName || null,
+          brand: intentInfo?.slots?.brand || null,
+          modelCode: intentInfo?.slots?.modelCode || null
+        },
+        salesEligibility: Boolean(res?.revealCatalog || (res?.toolsUsed && res.toolsUsed.includes('sales_engine'))),
+        specialistCalled: res?.toolsUsed || [res?.stage || 'general'],
+        uiDirectives: {
+          revealCatalog: Boolean(res?.revealCatalog),
+          recommendedField: res?.recommendedField || null,
+          recommendedProduct: res?.recommendedProduct?.name || null
+        },
+        durationMs: Date.now() - startTime
+      }));
+    } catch (_) {}
+
     return res;
   }
 
@@ -272,6 +443,8 @@ export class CentralBrainService {
       orgId = 'org_default',
       userId = customerInfo?.phone || customerInfo?.id || 'usr_anonymous'
     } = params;
+
+    let centralLeadCreated = null;
 
     const trimmedMsg = (message || '').trim();
     if (!trimmedMsg) {
@@ -383,6 +556,26 @@ export class CentralBrainService {
       if (secRes && secRes.stage !== 'SECRETARY_GENERAL_READY') {
         ContextEngine.updateSessionContext(conversationId, { lastIntent: 'SECRETARY_TASK' });
         return secRes;
+      }
+    }
+
+    // =========================================================================
+    // TRÍ AI - VERIFY & CONTROL INPUT GATE: THINK → VERIFY → CONTROL → DECIDE → RESPOND
+    // =========================================================================
+    if (!FounderIdentityEngine.isFounderQuery(trimmedMsg)) {
+      const verifyInputCheck = VerifyAndControlEngine.verifyInput(trimmedMsg, params);
+      if (!verifyInputCheck.passed) {
+        if (verifyInputCheck.action === 'REQUEST_CLARIFICATION') {
+          return ResponseEngine.formatClarification(verifyInputCheck.clarificationQuestion);
+        }
+        return ResponseEngine.formatResponse({
+          replyText: verifyInputCheck.replyText,
+          revealCatalog: false,
+          recommendedField: null,
+          recommendedProduct: null,
+          stage: verifyInputCheck.action || 'VERIFY_CONTROL_RESOLVED',
+          toolsUsed: ['verify_and_control_engine', (verifyInputCheck.mechanism || 'verify_control').toLowerCase()]
+        });
       }
     }
 
@@ -922,6 +1115,98 @@ export class CentralBrainService {
         sensitivity: 'INTERNAL'
       });
     }
+
+    // 0C. CENTRAL BRAIN DIRECT LEAD CAPTURE & OWNER NOTIFICATION GUARANTEE
+    const detectedPhone = intentResult.slots?.phone || CrmLeadService.extractPhoneNumber(trimmedMsg);
+    if (detectedPhone) {
+      try {
+        const enrichedLead = await CrmLeadService.enrichLeadData({
+          customerName: customerInfo?.name || intentResult.slots?.customerName || (intentResult.slots?.pronoun ? `${intentResult.slots.pronoun} ${detectedPhone}` : `Khách ${detectedPhone}`),
+          phone: detectedPhone,
+          email: customerInfo?.email || null,
+          conversationId,
+          currentMessage: trimmedMsg,
+          activeProduct: selectedProduct || null,
+          db,
+          source: 'TRÍ AI Central Brain Chat',
+          widgetId: 'WIDGET_HUMANOID_V1'
+        });
+
+        const existingLead = await db.get(
+          'SELECT id FROM leads WHERE conversation_id = ? AND phone = ?',
+          [conversationId, detectedPhone]
+        );
+
+        if (!existingLead) {
+          await db.run(
+            `INSERT INTO leads (
+              id, customer_name, phone, email, product_id, product_name, quantity, customer_requirement,
+              conversation_id, website_source, widget_id, consent_to_contact, created_time, lead_status, notes, updated_at,
+              brand, model, products_json, conversation_summary
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              enrichedLead.id,
+              enrichedLead.customer_name,
+              enrichedLead.phone,
+              enrichedLead.email,
+              enrichedLead.product_id,
+              enrichedLead.product_name,
+              enrichedLead.quantity,
+              enrichedLead.customer_requirement,
+              enrichedLead.conversation_id,
+              enrichedLead.website_source,
+              enrichedLead.widget_id,
+              enrichedLead.consent_to_contact,
+              enrichedLead.created_time,
+              enrichedLead.lead_status,
+              enrichedLead.notes,
+              enrichedLead.updated_at,
+              enrichedLead.brand,
+              enrichedLead.model,
+              enrichedLead.products_json,
+              enrichedLead.conversation_summary
+            ]
+          );
+        } else {
+          await db.run(
+            `UPDATE leads SET
+              customer_name = ?,
+              product_name = ?,
+              customer_requirement = ?,
+              notes = ?,
+              conversation_summary = ?,
+              updated_at = ?
+            WHERE id = ?`,
+            [
+              enrichedLead.customer_name,
+              enrichedLead.product_name,
+              enrichedLead.customer_requirement,
+              enrichedLead.notes,
+              enrichedLead.conversation_summary,
+              enrichedLead.updated_at,
+              existingLead.id
+            ]
+          );
+        }
+
+        centralLeadCreated = {
+          id: existingLead ? existingLead.id : enrichedLead.id,
+          name: enrichedLead.customer_name,
+          phone: enrichedLead.phone,
+          product: enrichedLead.product_name,
+          brand: enrichedLead.brand,
+          model: enrichedLead.model,
+          products_json: enrichedLead.products_json,
+          quantity: enrichedLead.quantity,
+          status: enrichedLead.lead_status
+        };
+
+        console.log(`[CENTRAL BRAIN CRM] Lead auto-captured & notified: ${centralLeadCreated.id} (${enrichedLead.customer_name} - ${enrichedLead.phone})`);
+        CrmLeadService.notifyLeadToOwner({ db, lead: enrichedLead });
+      } catch (crmLeadErr) {
+        console.warn('[CENTRAL BRAIN CRM ERROR]', crmLeadErr.message);
+      }
+    }
     if (intentResult.slots?.budget) {
       await MemoryEngine.rememberCustomerFact({
         userId: effectiveUserId,
@@ -1096,7 +1381,7 @@ export class CentralBrainService {
     if (intentResult.primaryIntent === 'COMPANY_INFO' || intentResult.primaryIntent === 'COMPLAINT') {
       return await AppointmentHandler.handleBusinessSupport(enrichedContext);
     }
-    if (intentResult.primaryIntent === 'GENERAL_CHAT' || intentResult.primaryIntent === 'GREETING' || intentResult.primaryIntent === 'IDENTITY_INQUIRY') {
+    if (intentResult.primaryIntent === 'GENERAL_CHAT' || intentResult.primaryIntent === 'GREETING' || intentResult.primaryIntent === 'IDENTITY_INQUIRY' || intentResult.primaryIntent === 'GENERAL_CONVERSATION' || intentResult.intentGroup === 'GENERAL_CONVERSATION') {
       return await AppointmentHandler.handleGeneralChat(enrichedContext);
     }
 
@@ -1242,6 +1527,7 @@ export class CentralBrainService {
     const citations = [];
     let intermediateContext = '';
 
+    const trimmedMsg = (message || '').trim();
     const lower = message.toLowerCase();
     const unaccentedMsg = IntentEngine.stripDiacritics(message).toLowerCase();
     const primaryIntent = intentResult?.primaryIntent || 'PRODUCT_CONSULTATION';
@@ -1249,7 +1535,7 @@ export class CentralBrainService {
 
     const isExcelQuery = primaryIntent === 'EXCEL_CALCULATION' || lower.includes('excel') || lower.includes('bang tinh') || lower.includes('bảng tính') || lower.includes('tổng cộng') || lower.includes('doanh thu');
     const isOfficeDocDevice = /(máy hủy tài liệu|may huy tai lieu|máy scan tài liệu|may scan tai lieu|máy quét tài liệu|may quet tai lieu)/i.test(message);
-    const isDocExplicitQuery = !isOfficeDocDevice && (primaryIntent === 'INTERNAL_DOCUMENT_RAG' || ((/(tài liệu|tai lieu|quy trình|quy trinh|quy chế|quy che|quyết định|quyet dinh|điều chuyển|dieu chuyen|nam a bank|namabank|thủ tục|thu tuc|công văn|cong van|văn bản|van ban|nội bộ|noi bo|sổ tay|so tay|quy định|quy dinh|hồ sơ|ho so)/i.test(message) || (/(chính sách|chinh sach)/i.test(message) && !/(bảo hành|bao hanh|đổi trả|doi tra|giao hàng|giao hang|mua hàng|mua hang)/i.test(message))) && !/(mua|bán|giá|báo giá)/i.test(message)));
+    const isDocExplicitQuery = !isOfficeDocDevice && (primaryIntent === 'INTERNAL_DOCUMENT_RAG' || ((/(tài liệu|tai lieu|quy trình|quy trinh|quy chế|quy che|quyết định|quyet dinh|điều chuyển|dieu chuyen|nam a bank|namabank|thủ tục|thu tuc|công văn|cong van|văn bản|van ban|nội bộ|noi bo|sổ tay|so tay|quy định|quy dinh|hồ sơ|ho so|tập tin|file|tep|pdf|word|docx|website|trang web)/i.test(message) || (/(chính sách|chinh sach)/i.test(message) && !/(bảo hành|bao hanh|đổi trả|doi tra|giao hàng|giao hang|mua hàng|mua hang)/i.test(message)))));
     const isWebSearch = primaryIntent === 'INTERNET_SEARCH' || lower.includes('tin tuc') || lower.includes('thoi tiet') || lower.includes('internet') || lower.includes('tim tren mang') || lower.includes('tra cuu mang');
     const isQuotationRequest = primaryIntent === 'FORMAL_QUOTATION' || /(báo giá|bao gia|lập báo giá|lap bao gia|xin báo giá|bảng báo giá|bang bao gia)/i.test(message);
     const isLiveWebSearch = primaryIntent === 'LIVE_WEBSITE_SEARCH' || lower.includes('website') || lower.includes('web nha cung cap');
@@ -1356,7 +1642,7 @@ export class CentralBrainService {
     if (primaryIntent === 'COMPANY_INFO' || primaryIntent === 'COMPLAINT') {
       return await AppointmentHandler.handleBusinessSupport(context);
     }
-    if (primaryIntent === 'GENERAL_CHAT') {
+    if (primaryIntent === 'GENERAL_CHAT' || primaryIntent === 'GENERAL_CONVERSATION' || intentResult?.intentGroup === 'GENERAL_CONVERSATION') {
       return await AppointmentHandler.handleGeneralChat(context);
     }
     if (primaryIntent === 'MIXED_SALES_SECRETARY') {
@@ -1384,8 +1670,9 @@ export class CentralBrainService {
     }
 
     // 0C-DOMAINS. ALL-DOMAIN SPECIALIZED CONSULTATION (Stage 5)
+    const hasExplicitBuyForDomain = intentResult?.flags?.hasExplicitBuy || intentResult?.flags?.isSales || /(cần mua|muốn mua|tìm mua|mua giúp)/i.test(message);
     const identifiedDomain = DomainRegistry.identifyDomain(message, context);
-    if (identifiedDomain && !isQuotationRequest && !isDocExplicitQuery && !isExcelQuery && !isLiveWebSearch && !slots.productName) {
+    if (identifiedDomain && !isQuotationRequest && !isDocExplicitQuery && !isExcelQuery && !isLiveWebSearch && !slots.productName && !hasExplicitBuyForDomain) {
       toolsUsed.push('domain_registry', identifiedDomain.toLowerCase());
       const domainResult = DomainRegistry.executeDomainConsultation(identifiedDomain, message, context);
 
@@ -1537,11 +1824,85 @@ export class CentralBrainService {
       }
     }
 
-    // 1. Explicit Internal Corporate Document Query (RAG KNOWLEDGE BASE)
-    // TUYỆT ĐỐI CHỈ KHI NGƯỜI DÙNG HỎI RÕ VỀ TÀI LIỆU, QUY TRÌNH, QUY CHẾ, VĂN BẢN NỘI BỘ
-    if (isDocExplicitQuery) {
+    // 0B-QUANTUM. TRÍ AI QUANTUM ENGINE V1 (STRATEGIC COGNITIVE REASONING & OPTIMIZATION)
+    try {
+      const quantumInsight = await QuantumEngineAdapter.processQuantumReasoning({
+        message,
+        conversationId,
+        orgId,
+        userId: context.userId || 'usr_anonymous',
+        context
+      });
+      if (quantumInsight && quantumInsight.formattedSynthesis) {
+        return ResponseEngine.formatResponse({
+          replyText: quantumInsight.formattedSynthesis,
+          revealCatalog: false,
+          recommendedField: null,
+          recommendedProduct: null,
+          stage: 'QUANTUM_COGNITIVE_REASONING',
+          toolsUsed: [...toolsUsed, ...(quantumInsight.capabilitiesUsed || [])]
+        });
+      }
+    } catch (qeErr) {
+      console.warn('[QUANTUM ADAPTER INTEGRATION ERROR]', qeErr.message);
+    }
+
+    // 1. KNOWLEDGE RETRIEVAL & GROUNDED DOCUMENT CONSULTATION (RAG KNOWLEDGE BASE)
+    // Tra cứu kho tri thức (Tài liệu PDF, Word, Excel, Website đã nạp)
+    let preloadedRagChunks = [];
+    let shouldConsultKnowledge = Boolean(isDocExplicitQuery);
+
+    const hasProductSlot = Boolean(slots.productName || slots.brand || slots.modelCode || slots.categoryDomain);
+    const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|hỏi mua|mua sắm|báo giá|bao gia|so sánh.*(?:máy|laptop|sản phẩm|thiết bị)|tư vấn mua)\b/i.test(trimmedMsg);
+    const isPolicyOrFeeDoc = /(?:phụ cấp|công tác phí|khen thưởng|quy chế|nội quy|chính sách|học phí|tiền phạt|thủ tục)\b/i.test(trimmedMsg);
+
+    const isSalesPurchaseQuery = !isPolicyOrFeeDoc && Boolean(
+      hasExplicitBuyOrQuote ||
+      (hasProductSlot && (
+        intentResult?.flags?.isSales ||
+        intentResult?.primaryIntent === 'PRODUCT_PURCHASE' ||
+        intentResult?.primaryIntent === 'FORMAL_QUOTATION' ||
+        intentResult?.primaryIntent === 'PRICE_INQUIRY' ||
+        intentResult?.primaryIntent === 'PRODUCT_COMPARISON' ||
+        intentResult?.primaryIntent === 'BROAD_CATEGORY_INQUIRY'
+      ))
+    );
+
+    const isSocialOrChitchat = Boolean(
+      intentResult?.primaryIntent === 'GENERAL_CONVERSATION' ||
+      intentResult?.primaryIntent === 'GENERAL_CHAT' ||
+      intentResult?.primaryIntent === 'GREETING' ||
+      intentResult?.primaryIntent === 'IDENTITY_INQUIRY' ||
+      /(?:người yêu|bao nhiêu tuổi|vui không|mệt không|nhớ anh|thông minh|biết nói đùa|thích làm gì|hôm nay thế nào|kể chuyện)\b/i.test(trimmedMsg)
+    );
+
+    const isShortTrivialGreeting = /^(hi|hello|alo|chào|xin chào|ok|oke|okie)$/i.test(trimmedMsg);
+    if (!isDocExplicitQuery && (isSalesPurchaseQuery || isSocialOrChitchat)) {
+      shouldConsultKnowledge = false;
+    } else if (!isShortTrivialGreeting && !isOfficeDocDevice) {
+      try {
+        preloadedRagChunks = await RagService.searchKnowledge({
+          query: message,
+          orgId,
+          limit: 4
+        });
+        if (preloadedRagChunks.length > 0) {
+          const topScore = preloadedRagChunks[0].score || 0;
+          const topVecSim = preloadedRagChunks[0].vectorSim || 0;
+          const topLexical = preloadedRagChunks[0].lexicalScore || 0;
+          // Kích hoạt nếu có độ khớp từ khóa rõ ràng hoặc semantic similarity cao hoặc hỏi tài liệu
+          if (isDocExplicitQuery || topScore >= 2.8 || (topLexical >= 1.5 && topScore >= 2.5) || topVecSim >= 0.75) {
+            shouldConsultKnowledge = true;
+          }
+        }
+      } catch (ragErr) {
+        console.warn('[RAG PRELOAD ERROR]', ragErr.message);
+      }
+    }
+
+    if (shouldConsultKnowledge) {
       toolsUsed.push('search_knowledge_base');
-      const ragChunks = await RagService.searchKnowledge({
+      const ragChunks = preloadedRagChunks.length > 0 ? preloadedRagChunks : await RagService.searchKnowledge({
         query: message,
         orgId,
         limit: 4
@@ -1561,12 +1922,12 @@ export class CentralBrainService {
         });
       }
 
-      const docInstruction = `Bạn là TRÍ AI – trợ lý AI thông minh hỗ trợ tra cứu tài liệu quy chuẩn và quy trình nội bộ.
+      const docInstruction = `Bạn là TRÍ AI – trợ lý AI thông minh hỗ trợ tra cứu tài liệu quy chuẩn, quy trình, chính sách và kiến thức đã nạp.
 Nguyên tắc:
-- Dựa vào nội dung tài liệu trích dẫn để giải đáp chính xác, khách quan.
+- Dựa vào nội dung tài liệu trích dẫn để giải đáp chính xác, khách quan, súc tích.
 - Dẫn kèm nguồn trích dẫn theo nhãn [Nguồn: ...].
 - Nếu tài liệu không có thông tin về câu hỏi của người dùng, trả lời trung thực rằng tài liệu hiện có chưa có quy định về nội dung này.
-- Tuyệt đối không đề cập đến việc bán hàng hay sản phẩm thương mại khi đang trả lời về văn bản nội bộ.
+- Tuyệt đối không đề cập đến việc bán hàng hay sản phẩm thương mại khi đang trả lời về văn bản tài liệu đã nạp.
 - Tuyệt đối không xưng hô "của Quang Nhựt Trí" hay "của anh Quang Nhựt Trí". Chỉ xưng là TRÍ AI.`;
 
       const prompt = `${docInstruction}\n\n${intermediateContext ? `Dữ liệu tham khảo tra cứu được:\n${intermediateContext}\n\n` : ''}Câu hỏi của người dùng: "${message}"`;
@@ -1576,8 +1937,8 @@ Nguyên tắc:
         replyText = await callGemini(prompt);
       } catch (e) {
         replyText = intermediateContext 
-          ? `Dạ, tôi đã tra cứu được quy định liên quan đến "${message}" trong kho tài liệu nội bộ:\n\n${ragChunks.slice(0, 2).map(c => c.content).join('\n\n')}`
-          : `Dạ hiện tại trong kho tài liệu nội bộ chưa có thông tin quy định cụ thể về "${message}" ạ.`;
+          ? `Dạ, tôi đã tra cứu được thông tin liên quan đến "${message}" trong kho tài liệu:\n\n${ragChunks.slice(0, 2).map(c => c.content).join('\n\n')}`
+          : `Dạ hiện tại trong kho tài liệu đã nạp chưa tìm thấy thông tin cụ thể về "${message}" ạ.`;
       }
 
       const filteredCitations = citations.filter(c => !c.url?.includes('duckduckgo.com') && !c.label?.toLowerCase().includes('duckduckgo'));
@@ -1870,7 +2231,16 @@ Nguyên tắc:
       context
     });
 
-    if (!naturalContext.hasExplicitSalesIntent && !slots.productName && !selectedProduct && !isQuotationRequest) {
+    const isTopicSwitchOrSocial = naturalContext.isCasualChat ||
+      intentResult?.primaryIntent === 'GENERAL_CONVERSATION' ||
+      intentResult?.primaryIntent === 'GENERAL_CHAT' ||
+      intentResult?.primaryIntent === 'GREETING' ||
+      intentResult?.primaryIntent === 'IDENTITY_INQUIRY' ||
+      /(?:người\s+yêu|bao\s+nhiêu\s+tuổi|vui\s+không|mệt\s+không|nhớ\s+anh|thông\s+minh|biết\s+nói\s+đùa|thích\s+làm\s+gì|hôm\s+nay\s+thế\s+nào|kể\s+chuyện|đi\s+tù|ở\s+tù|đánh\s+nhau|trộm\s+cắp|luật|pháp\s+luật)\b/i.test(trimmedMsg);
+
+    const effectiveSelectedProduct = isTopicSwitchOrSocial ? null : selectedProduct;
+
+    if (!naturalContext.hasExplicitSalesIntent && !slots.productName && !effectiveSelectedProduct && !isQuotationRequest) {
       toolsUsed.push('natural_human_conversation_engine');
       const humanRes = await NaturalHumanConversationEngine.handleConversation(context);
       return ResponseEngine.formatResponse({
@@ -1887,12 +2257,14 @@ Nguyên tắc:
 
     // 4. BÁN HÀNG & TƯ VẤN SẢN PHẨM (CHỈ KÍCH HOẠT KHI CÓ NHU CẦU MUA BÁN HOẶC CHỌN SẢN PHẨM CỤ THỂ)
     // TUYỆT ĐỐI KHÔNG mặc định mọi câu hỏi là bán hàng!
-    const isGenuineSales = naturalContext.hasExplicitSalesIntent ||
+    const isGenuineSales = !isTopicSwitchOrSocial && (
+      naturalContext.hasExplicitSalesIntent ||
       SalesEngineAdapter.isSalesInquiry(message) ||
-      Boolean(selectedProduct) ||
+      Boolean(effectiveSelectedProduct) ||
       Boolean(slots.productName) ||
       Boolean(slots.modelCode) ||
-      Boolean(slots.brand);
+      Boolean(slots.brand)
+    );
 
     if (!isGenuineSales) {
       toolsUsed.push('natural_human_conversation_engine');
@@ -1979,10 +2351,11 @@ Bạn có quyền truy cập các công cụ:
 2. lookup_supplier_products: Tra cứu sản phẩm, thông số kỹ thuật và đơn giá từ kho nhà cung cấp đã thu thập và kiểm duyệt.
 3. live_website_retrieval: Truy xuất trực tiếp trang sản phẩm từ website nhà cung cấp theo thời gian thực.
 4. generate_formal_quotation: Khởi tạo bảng báo giá chính thức kèm mã báo giá, bảng tính chi tiết, VAT 10% và ghi rõ nguồn giá khi khách hàng hỏi hoặc xin báo giá.
-${isDocExplicitQuery ? '5. search_knowledge_base: Tra cứu kho tài liệu quy chuẩn, sổ tay quy trình, chính sách nội bộ (quy chế, văn bản pháp quy).\n' : ''}6. query_excel_data: Tính toán và truy vấn số liệu chính xác trên các bảng tính Excel/CSV.
+5. search_knowledge_base: Tra cứu kho tài liệu tri thức (PDF, Word, Excel, Website) đã nạp vào hệ thống để giải đáp thông tin chính xác có trích dẫn nguồn.
+6. query_excel_data: Tính toán và truy vấn số liệu chính xác trên các bảng tính Excel/CSV.
 7. search_web_internet: Tra cứu thông tin trên Internet khi được yêu cầu.
 QUY TẮC BẮT BUỘC:
-- Khi khách hàng tìm hiểu, hỏi mua sản phẩm, hỏi giá, báo giá hoặc trò chuyện mua sắm, BÁN HÀNG LÀ ƯU TIÊN DUY NHẤT. TUYỆT ĐỐI KHÔNG lôi kéo nội dung tài liệu nội bộ (như quy chế ngân hàng, văn bản công văn) vào câu trả lời bán hàng!
+- Khi khách hàng tìm hiểu, hỏi mua sản phẩm, hỏi giá, báo giá hoặc trò chuyện mua sắm, BÁN HÀNG LÀ ƯU TIÊN DUY NHẤT. TUYỆT ĐỐI KHÔNG lôi kéo nội dung tài liệu nội bộ vào câu trả lời bán hàng!
 - Tuyệt đối không xưng hô "của Quang Nhựt Trí" hay "của anh Quang Nhựt Trí". Chỉ tự xưng là TRÍ AI.`;
 
     const historyTurns = (await ContextEngine.getConversationHistory(conversationId, 6))
@@ -2000,9 +2373,7 @@ QUY TẮC BẮT BUỘC:
       toolChoice = { type: 'function', function: { name: 'generate_formal_quotation' } };
     }
 
-    const availableTools = isDocExplicitQuery
-      ? CENTRAL_BRAIN_TOOLS
-      : CENTRAL_BRAIN_TOOLS.filter(t => t.function?.name !== 'search_knowledge_base');
+    const availableTools = CENTRAL_BRAIN_TOOLS;
 
     // Initial tool calling request
     const res = await fetch(`${baseUrl}/chat/completions`, {
