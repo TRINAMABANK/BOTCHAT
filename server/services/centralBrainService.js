@@ -58,6 +58,10 @@ import { DigitalCoFounderCouncil } from './intelligence/digitalCoFounderCouncil.
 import { MarketRadarEngine } from './intelligence/marketRadarEngine.js';
 import { HardwareVisionIntuition } from './intelligence/hardwareVisionIntuition.js';
 import { AutoGeneticHealingEngine } from './intelligence/autoGeneticHealingEngine.js';
+import { AutonomousMicroTreasuryEngine } from './intelligence/autonomousMicroTreasuryEngine.js';
+import { AutonomousB2BProcurementEngine } from './intelligence/autonomousB2BProcurementEngine.js';
+import { NeuralVoiceTelephonyEngine } from './intelligence/neuralVoiceTelephonyEngine.js';
+import { AutonomousOutboundCampaignDispatcher } from './intelligence/autonomousOutboundCampaignDispatcher.js';
 
 /**
  * Clean unwanted search engine links and placeholder citation artifacts
@@ -243,6 +247,58 @@ export class CentralBrainService {
    */
   static async runAutoGeneticHealing(options = {}) {
     return await AutoGeneticHealingEngine.runPostMortemAnalysis(options);
+  }
+
+  /**
+   * V5.0 Pillar 5.1: Autonomous Micro-Treasury & Invoice Engine
+   */
+  static generateVatInvoice(params = {}) {
+    return AutonomousMicroTreasuryEngine.generateElectronicVatInvoice(params);
+  }
+
+  static manageReceivables(params = {}) {
+    return AutonomousMicroTreasuryEngine.manageReceivablesAndAging(params);
+  }
+
+  static allocateCashFlow(params = {}) {
+    return AutonomousMicroTreasuryEngine.allocateCashFlow(params);
+  }
+
+  /**
+   * V5.0 Pillar 5.2: Autonomous B2B Procurement & Inventory Replenishment
+   */
+  static checkProcurementStock(customStock = null) {
+    return AutonomousB2BProcurementEngine.checkStockAndReplenish(customStock);
+  }
+
+  static evaluateProcurementRfq(params = {}) {
+    return AutonomousB2BProcurementEngine.generateRfqAndEvaluateSuppliers(params);
+  }
+
+  static createPurchaseOrderDraft(params = {}) {
+    return AutonomousB2BProcurementEngine.createPurchaseOrderDraft(params);
+  }
+
+  /**
+   * V6.0 Pillar 6.1: Neural Voice Telephony Engine
+   */
+  static initiateVoiceSession(params = {}) {
+    return NeuralVoiceTelephonyEngine.initiateCallSession(params);
+  }
+
+  static processVoiceFrame(framePayload = {}) {
+    return NeuralVoiceTelephonyEngine.processAudioStreamFrame(framePayload);
+  }
+
+  /**
+   * V6.0 Pillar 6.2: Autonomous Outbound Campaign Dispatcher
+   */
+  static async launchOutboundVoiceCampaign(options = {}) {
+    return await AutonomousOutboundCampaignDispatcher.launchCampaign(options);
+  }
+
+  static async handleOutboundCallOutcome(callResult = {}) {
+    return await AutonomousOutboundCampaignDispatcher.handleCallOutcome(callResult);
   }
 
   /**

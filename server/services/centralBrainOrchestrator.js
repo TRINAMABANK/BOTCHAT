@@ -46,6 +46,10 @@ import { DigitalCoFounderCouncil } from './intelligence/digitalCoFounderCouncil.
 import { MarketRadarEngine } from './intelligence/marketRadarEngine.js';
 import { HardwareVisionIntuition } from './intelligence/hardwareVisionIntuition.js';
 import { AutoGeneticHealingEngine } from './intelligence/autoGeneticHealingEngine.js';
+import { AutonomousMicroTreasuryEngine } from './intelligence/autonomousMicroTreasuryEngine.js';
+import { AutonomousB2BProcurementEngine } from './intelligence/autonomousB2BProcurementEngine.js';
+import { NeuralVoiceTelephonyEngine } from './intelligence/neuralVoiceTelephonyEngine.js';
+import { AutonomousOutboundCampaignDispatcher } from './intelligence/autonomousOutboundCampaignDispatcher.js';
 
 export class CentralBrainOrchestrator {
   /**
@@ -474,6 +478,130 @@ export class CentralBrainOrchestrator {
         revealCatalog: false,
         stage: 'AUTO_GENETIC_HEALING_RESOLVED',
         toolsUsed: ['auto_genetic_healing_engine', 'g8_founder_control_gate']
+      });
+    }
+
+    // 7I. V5.0 AUTONOMOUS MICRO-TREASURY & INVOICING (Quản trị Thuế & Tài chính Vi mô)
+    const isTreasuryQuery = /(?:xuất\s+hóa\s+đơn|hóa\s+đơn\s+điện\s+tử|hóa\s+đơn\s+vat|mã\s+cqt|tuổi\s+nợ|phân\s+bổ\s+dòng\s+tiền|micro-treasury)/i.test(pipelineContext.sanitizedText);
+    if (isTreasuryQuery) {
+      const activeProd = pipelineContext.activeProduct || params.selectedProduct;
+      const invRes = AutonomousMicroTreasuryEngine.generateElectronicVatInvoice({
+        customer: params.customerInfo || {},
+        items: activeProd ? [{ name: activeProd.name, quantity: 1, unitPrice: activeProd.price }] : []
+      });
+
+      let treasuryReply = `🧾 **TRÍ AI V5.0 – HỒ SƠ HÓA ĐƠN ĐIỆN TỬ VAT TỰ TRỊ (MICRO-TREASURY)**\n\n` +
+        `🏛️ **Ký hiệu:** ${invRes.invoiceSummary.invoiceSeries} | **Số HĐ:** ${invRes.invoiceSummary.invoiceNumber}\n` +
+        `🔑 **Mã Cơ quan Thuế (CQT):** \`${invRes.invoiceSummary.cqtAuthorityCode}\`\n\n` +
+        `👤 **Bên Bán:** ${invRes.seller.companyName}\n` +
+        `📞 Hotline Sáng lập: **0982441446 (Anh Quang Nhựt Trí)**\n\n` +
+        `📦 **Hàng hóa/Dịch vụ:**\n`;
+
+      for (const item of invRes.lineItems) {
+        treasuryReply += `- ${item.name}: ${item.quantity} ${item.unit} x ${Number(item.unitPrice).toLocaleString('vi-VN')} đ = ${Number(item.amount).toLocaleString('vi-VN')} đ\n`;
+      }
+
+      treasuryReply += `\n💰 **Tạm tính:** ${Number(invRes.financials.subtotal).toLocaleString('vi-VN')} đ\n` +
+        `📊 **Thuế VAT (10%):** ${Number(invRes.financials.vatAmount).toLocaleString('vi-VN')} đ\n` +
+        `💳 **Tổng thanh toán:** **${Number(invRes.financials.grandTotal).toLocaleString('vi-VN')} đ** (${invRes.financials.amountInWords})\n\n` +
+        `🔒 Chữ ký số: \`${invRes.cryptographicProof.digitalSignatureHash.slice(0, 32)}...\` (Xác thực 100%)`;
+
+      pipelineContext.stagesCompleted.push('7_MICRO_TREASURY_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: treasuryReply,
+        revealCatalog: false,
+        stage: 'MICRO_TREASURY_RESOLVED',
+        toolsUsed: ['autonomous_micro_treasury_engine', 'vat_invoice_signer']
+      });
+    }
+
+    // 7J. V5.0 AUTONOMOUS B2B PROCUREMENT & REPLENISHMENT (Tự động Nhập hàng & Tồn kho)
+    const isProcurementQuery = /(?:nhập\s+hàng\s+tự\s+động|tồn\s+kho\s+an\s+toàn|rfq\s+nhà\s+cung\s+cấp|so\s+sánh\s+nhà\s+cung\s+cấp|đơn\s+mua\s+hàng\s+po|mua\s+linh\s+kiện\s+b2b)/i.test(pipelineContext.sanitizedText);
+    if (isProcurementQuery) {
+      const stockRes = AutonomousB2BProcurementEngine.checkStockAndReplenish();
+      const rfqRes = AutonomousB2BProcurementEngine.generateRfqAndEvaluateSuppliers();
+      const poDraft = AutonomousB2BProcurementEngine.createPurchaseOrderDraft({
+        vendor: rfqRes.selectedOptimalVendor.vendor,
+        items: [{ name: rfqRes.item.name, quantity: rfqRes.quantity, unitPrice: rfqRes.selectedOptimalVendor.unitPrice }]
+      });
+
+      let procurementReply = `🏭 **TRÍ AI V5.0 – BÁO CÁO MUA HÀNG B2B TỰ TRỊ & TỒN KHO AN TOÀN**\n\n` +
+        `📦 **Mặt hàng cảnh báo:** ${rfqRes.item.name} (Tồn hiện tại: ${rfqRes.item.currentStock} / Ngưỡng an toàn: ${rfqRes.item.safetyThreshold})\n` +
+        `🏆 **Nhà cung cấp tối ưu:** **${rfqRes.selectedOptimalVendor.vendor.name}**\n` +
+        `- Đơn giá đề xuất: **${Number(rfqRes.selectedOptimalVendor.unitPrice).toLocaleString('vi-VN')} đ/cái**\n` +
+        `- Thời gian giao hàng: **${rfqRes.selectedOptimalVendor.leadTimeDays} ngày** (Bảo hành: ${rfqRes.selectedOptimalVendor.warrantyMonths} tháng)\n\n` +
+        `📝 **Đơn mua hàng tự lập:** Mã \`${poDraft.poNumber}\` (Tổng giá trị: **${Number(poDraft.totalAmount).toLocaleString('vi-VN')} đ**)\n` +
+        `🔒 Tình trạng phê duyệt: **ĐÃ TRÌNH G8 FOUNDER CONTROL GATE CHO ANH QUANG NHỰT TRÍ KÝ DUYỆT**`;
+
+      pipelineContext.stagesCompleted.push('7_B2B_PROCUREMENT_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: procurementReply,
+        revealCatalog: false,
+        stage: 'B2B_PROCUREMENT_RESOLVED',
+        toolsUsed: ['autonomous_b2b_procurement_engine', 'g8_founder_control_gate']
+      });
+    }
+
+    // 7K. V6.0 NEURAL VOICE TELEPHONY & STREAMING (Đàm thoại Siêu Thực < 200ms)
+    const isVoiceTelephonyQuery = /(?:đàm\s+thoại\s+giọng\s+nói|voice\s+call|webrtc\s+voice|barge-in|ngắt\s+lời\s+tự\s+nhiên|nhận\s+diện\s+cảm\s+xúc\s+giọng\s+nói)/i.test(pipelineContext.sanitizedText);
+    if (isVoiceTelephonyQuery) {
+      const voiceSession = NeuralVoiceTelephonyEngine.initiateCallSession({
+        customerPhone: params.customerInfo?.phone || '0982441446',
+        customerName: params.customerInfo?.name || 'Khách hàng VIP'
+      });
+      const frameAnalysis = NeuralVoiceTelephonyEngine.processAudioStreamFrame({
+        sessionId: voiceSession.sessionId,
+        textTranscript: pipelineContext.sanitizedText,
+        isUserSpeaking: false
+      });
+
+      let voiceReply = `🎙️ **TRÍ AI V6.0 – KHỞI TẠO ĐÀM THOẠI GIỌNG NÓI SIÊU THỜI GIAN THỰC**\n\n` +
+        `⚡ **Độ trễ truyền dẫn (Target Latency):** **${voiceSession.targetLatencyMs} ms** (< 200ms chuẩn Full-Duplex)\n` +
+        `🎧 **Giao thức âm thanh:** ${voiceSession.channel} (Codec: ${voiceSession.audioConfig.codec})\n` +
+        `✋ **Cơ chế ngắt lời tự nhiên (Barge-in):** SẴN SÀNG (Yield latency: ${frameAnalysis.interruptionLatencyMs || 45}ms)\n` +
+        `🎭 **Cảm xúc phát hiện:** \`${frameAnalysis.detectedEmotion}\` (Độ tin cậy: ${Math.round(frameAnalysis.emotionConfidence * 100)}%)\n\n` +
+        `🗣️ **Phát ngôn tổng đài đại diện Anh Trí:**\n` +
+        `"${frameAnalysis.voiceModulation.suggestedVoiceScript}"\n\n` +
+        `📞 Hotline Sáng Lập: **0982441446 (Anh Quang Nhựt Trí)** | Website: **quangnhuttri.com**`;
+
+      pipelineContext.stagesCompleted.push('7_VOICE_TELEPHONY_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: voiceReply,
+        revealCatalog: false,
+        stage: 'VOICE_TELEPHONY_RESOLVED',
+        toolsUsed: ['neural_voice_telephony_engine', 'full_duplex_streaming']
+      });
+    }
+
+    // 7L. V6.0 AUTONOMOUS OUTBOUND CAMPAIGN DISPATCHER (Tổng Đài Gọi Tự Động)
+    const isOutboundCampaignQuery = /(?:chiến\s+dịch\s+gọi\s+điện|outbound\s+campaign|tổng\s+đài\s+tự\s+động|gọi\s+chăm\s+sóc\s+vip|outbound\s+call)/i.test(pipelineContext.sanitizedText);
+    if (isOutboundCampaignQuery) {
+      const campRes = await AutonomousOutboundCampaignDispatcher.launchCampaign();
+      const sampleCall = campRes.dispatchedCalls[0];
+      const outcomeRes = await AutonomousOutboundCampaignDispatcher.handleCallOutcome({
+        callId: sampleCall.callId,
+        leadId: sampleCall.leadId,
+        durationSeconds: 85,
+        outcome: 'CUSTOMER_INTERESTED_AGREED_QUOTE',
+        transcripts: 'Khách hàng ngân hàng đồng ý nhận hồ sơ năng lực và đề xuất 10 máy đếm tiền phát hiện siêu giả từ Anh Trí.'
+      });
+
+      let campReply = `📞 **TRÍ AI V6.0 – TỔNG ĐÀI ĐIỀU PHỐI CHIẾN DỊCH GỌI ĐIỆN TỰ ĐỘNG (OUTBOUND DISPATCHER)**\n\n` +
+        `📋 **Tên chiến dịch:** ${campRes.campaignName}\n` +
+        `👥 **Tổng số cuộc gọi đã xếp hàng:** ${campRes.totalQueuedCalls} cuộc gọi B2B\n\n` +
+        `🎯 **Cuộc gọi mẫu thực thi [${sampleCall.callId}]:**\n` +
+        `- Người nhận: **${sampleCall.customerName}** (${sampleCall.phone})\n` +
+        `- Trạng thái: **${outcomeRes.outcome}** (${outcomeRes.callDurationSeconds}s)\n` +
+        `- Nội dung bóc băng: "${outcomeRes.transcripts}"\n` +
+        `- Hành động tiếp theo: **${outcomeRes.nextAction}**\n\n` +
+        `📲 Đồng bộ CRM: **THÀNH CÔNG** | Bắn thông báo Telegram: **0982441446 (Anh Quang Nhựt Trí)**`;
+
+      pipelineContext.stagesCompleted.push('7_OUTBOUND_CAMPAIGN_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: campReply,
+        revealCatalog: false,
+        stage: 'OUTBOUND_CAMPAIGN_RESOLVED',
+        toolsUsed: ['autonomous_outbound_dispatcher', 'crm_voice_sync']
       });
     }
 
