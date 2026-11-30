@@ -40,6 +40,12 @@ import { SelfVerificationQualityGate } from './intelligence/selfVerificationQual
 
 import { ToolGateway } from './gateway/toolGateway.js';
 import { ModelGateway } from './gateway/modelGateway.js';
+import { FounderIdentityEngine } from './identity/founderIdentityEngine.js';
+import ExpertCouncilManager from './intelligence/expertCouncilManager.js';
+import { DigitalCoFounderCouncil } from './intelligence/digitalCoFounderCouncil.js';
+import { MarketRadarEngine } from './intelligence/marketRadarEngine.js';
+import { HardwareVisionIntuition } from './intelligence/hardwareVisionIntuition.js';
+import { AutoGeneticHealingEngine } from './intelligence/autoGeneticHealingEngine.js';
 
 export class CentralBrainOrchestrator {
   /**
@@ -71,6 +77,19 @@ export class CentralBrainOrchestrator {
         replyText: 'Dạ em chào Anh/Chị ạ! Em là **TRÍ AI ONE SUPER BRAIN** – rất vui được đồng hành cùng Anh/Chị. Anh/Chị đang quan tâm đến sản phẩm hay cần em hỗ trợ giải pháp nào cứ nhắn cho em nhé ạ!',
         revealCatalog: false,
         stage: 'PROMPT_GREETING'
+      });
+    }
+
+    // =========================================================================
+    // STAGE 1B: VERIFIED FOUNDER IDENTITY ENFORCEMENT (PRIORITY 0)
+    // =========================================================================
+    if (FounderIdentityEngine.isFounderQuery(pipelineContext.sanitizedText)) {
+      pipelineContext.stagesCompleted.push('1B_FOUNDER_IDENTITY_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: FounderIdentityEngine.getOfficialResponse(pipelineContext.sanitizedText),
+        revealCatalog: false,
+        stage: 'FOUNDER_IDENTITY_RESOLVED',
+        toolsUsed: ['founder_identity_engine']
       });
     }
 
@@ -170,9 +189,11 @@ export class CentralBrainOrchestrator {
     }
 
     // 4E. Topic Switch: Technical Troubleshooting & Problem Solving
-    const isTroubleshooting = /(bị kẹt giấy|bi ket giay|kẹt giấy|ket giay|không nhận lệnh|khong nhan lenh|màn hình xanh|man hinh xanh|chạy chậm|chay cham|không lên nguồn|khong len nguon|bị lỗi|bi loi|sửa lỗi|sua loi|khắc phục sự cố|khac phuc su co|kêu to|keu to|rung lắc|rung lac)/i.test(pipelineContext.sanitizedText);
+    const isTroubleshooting = /(bị kẹt giấy|bi ket giay|kẹt giấy|ket giay|không nhận lệnh|khong nhan lenh|màn hình xanh|man hinh xanh|chạy chậm|chay cham|không lên nguồn|khong len nguon|không khởi động|khong khoi dong|bị lỗi|bi loi|sửa lỗi|sua loi|khắc phục sự cố|khac phuc su co|kêu to|keu to|rung lắc|rung lac|nóng|bị nóng)/i.test(pipelineContext.sanitizedText);
     if (isTroubleshooting) {
-      const isPrinterJam = /(kẹt giấy|ket giay|máy in|may in)/i.test(pipelineContext.sanitizedText);
+      const isPrinterJam = /(kẹt giấy|ket giay)/i.test(pipelineContext.sanitizedText);
+      const isPowerStartup = /(không khởi động|khong khoi dong|không lên nguồn|khong len nguon|không lên màn hình)/i.test(pipelineContext.sanitizedText);
+      const isOverheating = /(nóng|bị nóng|quạt kêu|quat keu|chạy chậm)/i.test(pipelineContext.sanitizedText);
       let troubleReply = '';
       if (isPrinterJam) {
         troubleReply = `Dạ, sự cố kẹt giấy ở máy in khá phổ biến và có thể xử lý nhanh theo các bước an toàn sau ạ:\n\n` +
@@ -181,6 +202,18 @@ export class CentralBrainOrchestrator {
           `3. ✋ **Rút giấy kẹt theo chiều thuận:** Dùng cả hai tay kéo đều hai mép giấy theo chiều nạp giấy ra (tuyệt đối không kéo giật mạnh hoặc kéo ngược chiều cuốn để tránh vụn giấy sót lại trong lô cuốn).\n` +
           `4. 🔄 **Kiểm tra và lắp lại:** Kiểm tra khay nạp giấy đảm bảo giấy không bị ẩm hay cong mép, sau đó lắp lại hộp mực, đóng chặt nắp và bật nguồn in thử.\n\n` +
           `Anh/chị đang sử dụng dòng máy in nào để em hướng dẫn vị trí mở cần gạt chính xác nhất ạ?`;
+      } else if (isPowerStartup) {
+        troubleReply = `Dạ, hiện tượng máy tính không khởi động được có thể do một số nguyên nhân phần cứng hoặc nguồn điện sau ạ:\n\n` +
+          `1. 🔌 **Kiểm tra nguồn điện & Adapter:** Kiểm tra đèn báo trên cục sạc (với laptop) hoặc dây nguồn phía sau thùng máy (với PC), thử cắm sang một ổ cắm khác để loại trừ ổ điện hỏng.\n` +
+          `2. 🔄 **Xả tĩnh điện (Hard Reset):** Rút toàn bộ dây nguồn/sạc, tháo các thiết bị ngoại vi (USB, chuột, máy in). Nhấn và giữ nút nguồn liên tục trong 20–30 giây để xả hết điện tích còn sót trên bo mạch chủ, sau đó cắm lại nguồn và bật máy.\n` +
+          `3. 💡 **Quan sát đèn báo & tiếng bíp:** Khi nhấn nút nguồn, đèn phím CapsLock/nguồn có sáng không, quạt tản nhiệt có quay hoặc phát tiếng bíp ngắt quãng không để nhận diện lỗi RAM/mainboard.\n\n` +
+          `Khi bạn nhấn nút nguồn, máy tính có phát ra âm thanh hay tín hiệu đèn nào không ạ?`;
+      } else if (isOverheating) {
+        troubleReply = `Dạ, hiện tượng laptop hoặc máy tính bị nóng và quạt tản nhiệt quay kêu to thường do các nguyên nhân chính sau ạ:\n\n` +
+          `1. 🧹 **Bụi bẩn bám khe tản nhiệt:** Sau một thời gian sử dụng, bụi bẩn bám dày vào cánh quạt và khe đồng tản nhiệt làm luồng gió nóng không thoát ra được, khiến quạt phải chạy hết công suất.\n` +
+          `2. 📊 **Tiến trình ngầm chiếm dụng CPU (Task Manager):** Bạn có thể nhấn Ctrl + Shift + Esc mở **Task Manager** để kiểm tra xem có ứng dụng hay tiến trình chạy ngầm nào đang ngốn 90-100% CPU không và tắt bớt.\n` +
+          `3. ❄️ **Khô keo tản nhiệt CPU/GPU:** Sau 1-2 năm sử dụng, lớp keo tản nhiệt bị khô cứng, mất khả năng truyền nhiệt sang ống đồng.\n\n` +
+          `Thiết bị của bạn đã được vệ sinh bụi bẩn và tra keo tản nhiệt lần nào chưa ạ?`;
       } else {
         troubleReply = `Dạ, để xử lý sự cố kỹ thuật này một cách an toàn và triệt để, em xin gợi ý quy trình kiểm tra theo các bước sau:\n\n` +
           `1. 🔍 **Kiểm tra nguồn điện & kết nối:** Đảm bảo dây cắm, adapter và các cổng kết nối tín hiệu đang hoạt động ổn định, không bị lỏng hay chập chờn.\n` +
@@ -314,13 +347,134 @@ export class CentralBrainOrchestrator {
       });
     }
 
-    // 7D. Principle Explanation
-    const isExplainPrinciple = /(giải thích|giai thich|cho biết|cho biet|hỏi về|hoi ve).*(nguyên lý hoạt động|nguyen ly hoat dong|cách hoạt động|hoạt động như thế nào|nguyên lý của máy|nguyen ly cua may)/i.test(pipelineContext.sanitizedText) ||
-      /(nguyên lý hoạt động của máy|nguyên lý của máy)/i.test(pipelineContext.sanitizedText);
+    // 7D. Principle Explanation (Hardware Equipment principle; excludes AI self-query)
+    const isAiSelfQuery = /(?:ai|trí ai|tri ai|bot|robot|bạn|em|hệ thống|chatgpt|llm).*(?:hoạt động|vận hành)/i.test(pipelineContext.sanitizedText);
+    const isExplainPrinciple = !isAiSelfQuery && (/(giải thích|giai thich|cho biết|cho biet|hỏi về|hoi ve).*(nguyên lý hoạt động|nguyen ly hoat dong|cách hoạt động|hoạt động như thế nào|nguyên lý của máy|nguyen ly cua may)/i.test(pipelineContext.sanitizedText) ||
+      /(nguyên lý hoạt động của máy|nguyên lý của máy)/i.test(pipelineContext.sanitizedText));
 
     if (isExplainPrinciple) {
       pipelineContext.stagesCompleted.push('7_PRINCIPLE_EXPLANATION');
       return this._handleExplainPrinciple(pipelineContext, params);
+    }
+
+    // 7E. V4.0 DIGITAL CO-FOUNDER COUNCIL (Hội Đồng 5 Chuyên Gia Phản Biện Chéo)
+    const isCoFounderCouncilQuery = /(?:hội\s+đồng\s+chuyên\s+gia|hội\s+đồng\s+đồng\s+sáng\s+lập|đồng\s+sáng\s+lập|hội\s+đồng\s+cố\s+vấn|hội\s+đồng\s+thẩm\s+định|cfo\s+và\s+clo|ý\s+kiến\s+cfo|ý\s+kiến\s+cto|ý\s+kiến\s+clo|ý\s+kiến\s+cmo)/i.test(pipelineContext.sanitizedText);
+    if (isCoFounderCouncilQuery) {
+      const councilRes = DigitalCoFounderCouncil.conveneCouncil({
+        topic: 'Thẩm định chiến lược kinh doanh & Đàm phán hợp đồng',
+        message: pipelineContext.sanitizedText,
+        activeProduct: pipelineContext.activeProduct || params.selectedProduct,
+        customerProfile: params.customerInfo || {}
+      });
+
+      let councilReply = `🏛️ **TRÍ AI V4.0 – BÁO CÁO HỘI ĐỒNG ĐỒNG SÁNG LẬP (5-EXPERT COUNCIL)**\n\n` +
+        `**Chủ đề:** ${councilRes.topic}\n\n`;
+
+      for (const m of councilRes.councilMembers) {
+        councilReply += `🔹 **${m.role}:**\n${m.assessment}\n\n`;
+      }
+
+      councilReply += `👑 **NGHỊ QUYẾT ĐỒNG SÁNG LẬP (BẢN SAO SỐ ANH QUANG NHỰT TRÍ):**\n${councilRes.consensusDecree.verdict}\n\n` +
+        `📞 Hotline Sáng Lập: **0982441446** | Website: **quangnhuttri.com**`;
+
+      pipelineContext.stagesCompleted.push('7_COFOUNDER_COUNCIL_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: councilReply,
+        revealCatalog: false,
+        stage: 'COFOUNDER_COUNCIL_RESOLVED',
+        toolsUsed: ['digital_cofounder_council', 'consensus_decree']
+      });
+    }
+
+    // 7F. V4.0 MARKET RADAR & COMPETITOR INTELLIGENCE (Radar Giám sát 24/7)
+    const isMarketRadarQuery = /(?:radar\s+thị\s+trường|tình\s+hình\s+đối\s+thủ|đối\s+thủ\s+xiudun|đối\s+thủ\s+modul|so\s+sánh\s+đối\s+thủ|cảnh\s+báo\s+tiền\s+giả\s+ngân\s+hàng\s+nhà\s+nước|thị\s+trường\s+máy\s+đếm\s+tiền|chiến\s+lược\s+đối\s+thủ)/i.test(pipelineContext.sanitizedText);
+    if (isMarketRadarQuery) {
+      const radarRes = MarketRadarEngine.scanMarket({
+        query: pipelineContext.sanitizedText,
+        category: /(?:máy in|may in)/i.test(pipelineContext.sanitizedText) ? 'printers' : 'cash_counters'
+      });
+
+      let radarReply = `📡 **TRÍ AI V4.0 – BÁO CÁO TÌNH BÁO THỊ TRƯỜNG & ĐỐI THỦ (MARKET RADAR)**\n\n` +
+        `🔍 **Đối thủ quét được:** ${radarRes.competitorsScannedCount} thương hiệu tiêu biểu\n\n`;
+
+      for (const comp of radarRes.competitors.slice(0, 3)) {
+        radarReply += `📍 **${comp.brand}** (Giá TB: ~${(comp.avgMarketPrice / 1000000).toFixed(1)} triệu | BH: ${comp.warrantyPeriod}):\n` +
+          `- Điểm yếu đối thủ: ${comp.weaknesses}\n` +
+          `- Đòn bẩy phản công: ${comp.recommendedCounterTactic}\n\n`;
+      }
+
+      if (radarRes.stateBankCurrencyAlerts.length > 0) {
+        const alert = radarRes.stateBankCurrencyAlerts[0];
+        radarReply += `⚠️ **CẢNH BÁO TIỀN GIẢ NGÂN HÀNG NHÀ NƯỚC [${alert.alertId}]:**\n` +
+          `Mệnh giá ${alert.denomination}: ${alert.detectedCharacteristics}\n` +
+          `*Giải pháp:* ${alert.countermeasure}\n\n`;
+      }
+
+      radarReply += `💡 **ĐỐI SÁCH CHIẾN LƯỢC CỦA ANH TRÍ:**\n${radarRes.recommendationForFounder}\n\n` +
+        `📞 Hotline Sáng Lập: **0982441446** | Website: **quangnhuttri.com**`;
+
+      pipelineContext.stagesCompleted.push('7_MARKET_RADAR_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: radarReply,
+        revealCatalog: false,
+        stage: 'MARKET_RADAR_RESOLVED',
+        toolsUsed: ['market_radar_engine', 'state_bank_alerts']
+      });
+    }
+
+    // 7G. V4.0 HARDWARE VISION & DIAGNOSTIC INTUITION
+    const isHardwareVisionQuery = /(?:chẩn\s+đoán\s+thị\s+giác|chẩn\s+đoán\s+hình\s+ảnh|giám\s+định\s+phần\s+cứng|mã\s+lỗi\s+e-01|mã\s+lỗi\s+e-02|mã\s+lỗi\s+e-03|lỗi\s+e-01|lỗi\s+e-02|lỗi\s+e-03|kẹt\s+tiền\s+khay\s+nạp|sọc\s+đen\s+bản\s+in)/i.test(pipelineContext.sanitizedText) || Boolean(params.imagePayload || params.hardwareImage);
+    if (isHardwareVisionQuery) {
+      const matchErr = pipelineContext.sanitizedText.match(/E-0[1-5]/i);
+      const visionRes = HardwareVisionIntuition.diagnoseHardware({
+        image: params.imagePayload || params.hardwareImage || null,
+        symptom: pipelineContext.sanitizedText,
+        errorCode: matchErr ? matchErr[0].toUpperCase() : null,
+        deviceType: /(?:máy in|may in|bản in)/i.test(pipelineContext.sanitizedText) ? 'printer' : 'cash_counter'
+      });
+
+      let visionReply = `🔬 **TRÍ AI V4.0 – BÁO CÁO GIÁM ĐỊNH THỊ GIÁC PHẦN CỨNG**\n\n` +
+        `📌 **Hạng mục:** ${visionRes.diagnosticTitle}\n` +
+        `⚠️ **Nguyên nhân gốc rễ:** ${visionRes.rootCause}\n\n` +
+        `🛠️ **Quy trình xử lý kỹ thuật:**\n`;
+
+      for (const step of visionRes.technicalSolution) {
+        visionReply += `- ${step}\n`;
+      }
+
+      visionReply += `\n⚡ **Cảnh báo an toàn:** ${visionRes.safetyNotice}\n` +
+        `📦 **Linh kiện chuẩn khuyến nghị:** ${visionRes.recommendedSpareParts.join(', ')}\n\n` +
+        `📞 Hỗ trợ kỹ thuật 24/7 từ Kỹ sư trưởng Anh Quang Nhựt Trí: **0982441446**`;
+
+      pipelineContext.stagesCompleted.push('7_HARDWARE_VISION_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: visionReply,
+        revealCatalog: false,
+        stage: 'HARDWARE_VISION_RESOLVED',
+        toolsUsed: ['hardware_vision_intuition', 'master_engineer_recovery']
+      });
+    }
+
+    // 7H. V4.0 AUTO-GENETIC HEALING ENGINE (Hậu kiểm Lost Lead)
+    const isHealingQuery = /(?:hậu\s+kiểm\s+lost\s+lead|phân\s+tích\s+khách\s+rớt|auto-genetic\s+healing|tự\s+phục\s+hồi\s+cơ\s+hội|kịch\s+bản\s+tái\s+kích\s+hoạt)/i.test(pipelineContext.sanitizedText);
+    if (isHealingQuery) {
+      const healingRes = await AutoGeneticHealingEngine.runPostMortemAnalysis({ limit: 10 });
+
+      let healingReply = `🧬 **TRÍ AI V4.0 – AUTO-GENETIC HEALING & PHỤC HỒI CƠ HỘI BÁN HÀNG**\n\n` +
+        `📊 **Tổng số cơ hội phân tích:** ${healingRes.totalLeadsAnalyzed} khách hàng\n` +
+        `🔍 **Rào cản chiếm ưu thế:** ${healingRes.evolutionProposal.dominantFriction}\n\n` +
+        `📋 **Đề xuất tiến hóa hệ thống:**\n${healingRes.evolutionProposal.systemImprovement}\n\n` +
+        `📝 **Kịch bản tái kích hoạt mẫu (1-on-1 Playbook):**\n` +
+        `"${healingRes.postMortemCases[0]?.reEngagementPlaybook?.suggestedMessage || 'Chào anh/chị, TRÍ AI gửi gói ưu đãi bảo trì...'}"\n\n` +
+        `🔒 Tình trạng đăng ký: **ĐÃ ĐĂNG KÝ VÀO G8 FOUNDER CONTROL GATE ĐỢI ANH TRÍ DUYỆT**`;
+
+      pipelineContext.stagesCompleted.push('7_AUTO_GENETIC_HEALING_RESOLVED');
+      return ResponseEngine.formatResponse({
+        replyText: healingReply,
+        revealCatalog: false,
+        stage: 'AUTO_GENETIC_HEALING_RESOLVED',
+        toolsUsed: ['auto_genetic_healing_engine', 'g8_founder_control_gate']
+      });
     }
 
     // =========================================================================

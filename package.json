@@ -8,7 +8,10 @@
     "build": "vite build",
     "preview": "vite preview",
     "server": "node server/index.js",
-    "start": "node server/index.js"
+    "start": "node server/index.js",
+    "test": "node tests/run_master_runner.js",
+    "test:remediation": "node tests/run_master_runner.js",
+    "test:warnings": "node tests/run_master_runner.js --warnings-only"
   },
   "dependencies": {
     "canvas-confetti": "^1.9.3",

@@ -252,7 +252,7 @@ export class MultiChannelNotificationEngine {
 
   // --- KÊNH TELEGRAM ---
   static async _sendTelegram({ userId, title, content, prefs }) {
-    const chatId = prefs.telegram_chat_id || process.env.TELEGRAM_OWNER_CHAT_ID;
+    const chatId = prefs.telegram_chat_id || process.env.TELEGRAM_OWNER_CHAT_ID || process.env.TELEGRAM_CHAT_ID;
     const botToken = process.env.TELEGRAM_BOT_TOKEN;
 
     if (!chatId || !botToken) {
@@ -268,8 +268,22 @@ export class MultiChannelNotificationEngine {
     }
 
     try {
-      // Mock / thực tế gọi Telegram API
       console.log(`[TELEGRAM NOTIFICATION] Sending to chat ${chatId}: ${title}`);
+      const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: `🔔 <b>${title}</b>\n\n${content}`,
+          parse_mode: 'HTML'
+        }),
+        signal: AbortSignal.timeout(5000)
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        throw new Error(data.description || 'Telegram API returned non-ok response');
+      }
+
       await this._logDelivery({
         userId,
         channel: 'TELEGRAM',
@@ -280,6 +294,7 @@ export class MultiChannelNotificationEngine {
       });
       return { channel: 'TELEGRAM', status: 'SENT' };
     } catch (err) {
+      console.warn(`[TELEGRAM NOTIFICATION] Error sending to ${chatId}:`, err.message);
       await this._logDelivery({
         userId,
         channel: 'TELEGRAM',

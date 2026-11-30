@@ -64,6 +64,7 @@ export class UnifiedMemoryCore {
     // Limit stack depth to 5
     if (stack.length > 5) stack.shift();
     this.goalStackStore.set(sessionId, stack);
+    this._persistWorkingContext(sessionId);
     return enrichedGoal;
   }
 
@@ -80,6 +81,7 @@ export class UnifiedMemoryCore {
     if (!stack || stack.length === 0) return null;
     const popped = stack.pop();
     this.goalStackStore.set(sessionId, stack);
+    this._persistWorkingContext(sessionId);
     return popped;
   }
 
@@ -91,12 +93,14 @@ export class UnifiedMemoryCore {
     stack.pop();
     const prev = stack[stack.length - 1];
     this.goalStackStore.set(sessionId, stack);
+    this._persistWorkingContext(sessionId);
     return prev;
   }
 
   static clearGoals(sessionId) {
     if (!sessionId) return;
     this.goalStackStore.delete(sessionId);
+    this._persistWorkingContext(sessionId);
   }
 
   static setWorkingContext(sessionId, data = {}) {
@@ -107,6 +111,7 @@ export class UnifiedMemoryCore {
       ...data,
       lastActiveAt: Date.now()
     });
+    this._persistWorkingContext(sessionId);
   }
 
   static updateWorkingContext(sessionId, data = {}) {
@@ -116,6 +121,162 @@ export class UnifiedMemoryCore {
   static getWorkingContext(sessionId) {
     if (!sessionId) return null;
     return this.workingContextStore.get(sessionId) || null;
+  }
+
+  static async getOrRestoreWorkingContext(sessionId, tenantId = 'org_default') {
+    if (!sessionId) return null;
+    if (this.workingContextStore.has(sessionId)) {
+      const ctx = this.workingContextStore.get(sessionId);
+      if (tenantId !== 'org_global_superadmin' && ctx.tenantId && ctx.tenantId !== tenantId) {
+        return null; // Tenant isolation violation
+      }
+      return ctx;
+    }
+    const restored = await this.loadWorkingContextFromDb(sessionId, tenantId);
+    return restored?.context || null;
+  }
+
+  static async getOrRestoreGoal(sessionId, tenantId = 'org_default') {
+    if (!sessionId) return null;
+    let goal = this.peekGoal(sessionId);
+    if (!goal) {
+      const restored = await this.loadWorkingContextFromDb(sessionId, tenantId);
+      if (restored?.goalStack?.length > 0) {
+        goal = restored.goalStack[restored.goalStack.length - 1];
+      }
+    }
+    return goal || null;
+  }
+
+  static async _persistWorkingContext(sessionId, tenantId = 'org_default') {
+    if (!sessionId) return;
+    try {
+      const now = new Date().toISOString();
+      const ctx = this.workingContextStore.get(sessionId) || {};
+      const stack = this.goalStackStore.get(sessionId) || [];
+      const effectiveTenant = ctx.tenantId || tenantId || 'org_default';
+
+      await db.run(`
+        INSERT INTO ai_working_context (session_id, tenant_id, user_id, active_goal, goal_stack_json, context_data_json, last_accessed_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+          tenant_id = excluded.tenant_id,
+          active_goal = excluded.active_goal,
+          goal_stack_json = excluded.goal_stack_json,
+          context_data_json = excluded.context_data_json,
+          last_accessed_at = excluded.last_accessed_at
+      `, [
+        sessionId,
+        effectiveTenant,
+        ctx.userId || 'usr_anonymous',
+        stack.length > 0 ? stack[stack.length - 1].type : null,
+        JSON.stringify(stack),
+        JSON.stringify(ctx),
+        now,
+        now
+      ]);
+    } catch (e) {
+      // Non-blocking background persistence
+    }
+  }
+
+  static async loadWorkingContextFromDb(sessionId, tenantId = null) {
+    if (!sessionId) return null;
+    try {
+      const row = await db.get('SELECT * FROM ai_working_context WHERE session_id = ?', [sessionId]);
+      if (row) {
+        // Enforce tenant isolation if tenantId is provided and not global superadmin
+        if (tenantId && tenantId !== 'org_global_superadmin' && row.tenant_id && row.tenant_id !== tenantId) {
+          console.warn(`[SECURITY] Tenant isolation violation blocked: Tenant ${tenantId} attempted to access session ${sessionId} belonging to ${row.tenant_id}`);
+          return null;
+        }
+
+        if (row.goal_stack_json) {
+          this.goalStackStore.set(sessionId, JSON.parse(row.goal_stack_json));
+        }
+        if (row.context_data_json) {
+          const parsedCtx = JSON.parse(row.context_data_json);
+          parsedCtx.tenantId = row.tenant_id || 'org_default';
+          this.workingContextStore.set(sessionId, parsedCtx);
+        }
+        return {
+          context: this.workingContextStore.get(sessionId),
+          goalStack: this.goalStackStore.get(sessionId),
+          tenantId: row.tenant_id || 'org_default'
+        };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  /**
+   * Cleanup expired in-memory working contexts and stale SQLite records
+   */
+  static async cleanupExpiredMemory(ttlMs = 24 * 60 * 60 * 1000) {
+    const now = Date.now();
+    let cleanedRamCount = 0;
+
+    for (const [sessionId, ctx] of this.workingContextStore.entries()) {
+      if (ctx.lastActiveAt && (now - ctx.lastActiveAt > ttlMs)) {
+        this.workingContextStore.delete(sessionId);
+        this.goalStackStore.delete(sessionId);
+        cleanedRamCount++;
+      }
+    }
+
+    let cleanedDbCount = 0;
+    try {
+      const cutoffTime = new Date(now - ttlMs).toISOString();
+      const res = await db.run(
+        'DELETE FROM ai_working_context WHERE last_accessed_at < ?',
+        [cutoffTime]
+      );
+      cleanedDbCount = res.changes || 0;
+    } catch (e) {}
+
+    return {
+      success: true,
+      cleanedRamCount,
+      cleanedDbCount,
+      timestamp: new Date().toISOString()
+    };
+  }
+
+  /**
+   * Unified Memory Health and Integrity Audit
+   */
+  static async getMemoryHealth(tenantId = null) {
+    try {
+      const whereTenant = tenantId && tenantId !== 'org_global_superadmin' ? ' WHERE tenant_id = ?' : '';
+      const params = tenantId && tenantId !== 'org_global_superadmin' ? [tenantId] : [];
+
+      const totalMemRow = await db.get(`SELECT COUNT(*) as count FROM ai_memories${whereTenant}`, params);
+      const workingCtxRow = await db.get(`SELECT COUNT(*) as count FROM ai_working_context${whereTenant}`, params);
+      const contradictionsRow = await db.get('SELECT COUNT(*) as count FROM ai_memory_contradictions');
+
+      const byTypeRows = await db.all(
+        `SELECT memory_type, COUNT(*) as count FROM ai_memories${whereTenant} GROUP BY memory_type`,
+        params
+      );
+      const breakdown = {};
+      for (const r of byTypeRows) {
+        breakdown[r.memory_type] = r.count;
+      }
+
+      return {
+        status: 'HEALTHY',
+        totalPersistedMemories: totalMemRow?.count || 0,
+        workingContextsCount: workingCtxRow?.count || 0,
+        ramWorkingContexts: this.workingContextStore.size,
+        ramGoalStacks: this.goalStackStore.size,
+        activeContradictions: contradictionsRow?.count || 0,
+        memoryTiers: breakdown,
+        tenantId: tenantId || 'ALL',
+        timestamp: new Date().toISOString()
+      };
+    } catch (e) {
+      return { status: 'ERROR', error: e.message };
+    }
   }
 
   // -------------------------------------------------------------

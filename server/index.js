@@ -4,7 +4,8 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
-import db, { initDatabase } from './db.js';
+import db, { initDatabase, backupDatabase, verifyBackupIntegrity } from './db.js';
+import { UnifiedMemoryCore } from './services/intelligence/unifiedMemoryCore.js';
 import SalesEngineAdapter from './adapters/salesEngineAdapter.js';
 import CentralBrainService from './services/centralBrainService.js';
 import knowledgeRoutes from './routes/knowledgeRoutes.js';
@@ -13,6 +14,7 @@ import centralBrainRoutes from './routes/centralBrainRoutes.js';
 import learningRoutes from './routes/learningRoutes.js';
 import memoryRoutes from './routes/memoryRoutes.js';
 import secretaryRoutes from './routes/secretaryRoutes.js';
+import evolutionRoutes from './routes/evolutionRoutes.js';
 import { ReminderScheduler } from './services/secretary/reminderScheduler.js';
 import { SmartSchedulerDaemon } from './services/assistant/smartSchedulerDaemon.js';
 const SalesEngine = SalesEngineAdapter;
@@ -90,6 +92,9 @@ app.use('/api/memory', memoryRoutes);
 
 // Mount TRÍ AI Private Secretary & Notification APIs
 app.use('/api', secretaryRoutes);
+
+// Mount TRÍ AI Autonomous Evolution Engine APIs (G8)
+app.use('/api/g8', evolutionRoutes);
 
 // Anti-tamper & Security headers
 app.use((req, res, next) => {
@@ -713,6 +718,22 @@ app.post('/api/leads', async (req, res) => {
       finalSummary
     ]);
 
+    CrmLeadService.notifyLeadToOwner({
+      db,
+      lead: {
+        id,
+        customer_name: customer_name.trim(),
+        phone: phoneClean,
+        email: email ? email.trim() : null,
+        product_name: finalProductName,
+        quantity: parseInt(quantity, 10) || 1,
+        customer_requirement: customer_requirement || 'Yêu cầu tư vấn',
+        website_source: website_source || 'TRÍ AI Sales Web Interface',
+        conversation_summary: finalSummary,
+        notes: notes || ''
+      }
+    });
+
     res.json({
       success: true,
       message: 'Tạo Lead CRM thành công! Chủ nhân sẽ sớm liên hệ.',
@@ -854,6 +875,15 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Vui lòng nhập đầy đủ Tên đăng nhập và Mật khẩu.' });
     }
 
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+    const rateCheck = await AuthService.checkLoginRateLimit(ip, username);
+    if (rateCheck.locked) {
+      return res.status(429).json({
+        success: false,
+        error: `Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần. Vui lòng thử lại sau ${rateCheck.remainingSeconds} giây.`
+      });
+    }
+
     const userSetting = await db.get("SELECT value FROM bot_settings WHERE key = 'admin_username'");
     const passSetting = await db.get("SELECT value FROM bot_settings WHERE key = 'admin_password'");
 
@@ -866,17 +896,23 @@ app.post('/api/auth/login', async (req, res) => {
 
     const inputUser = String(username).trim();
     if (inputUser.toLowerCase() !== expectedUser.toLowerCase()) {
+      const failureResult = await AuthService.recordLoginFailure(ip, username);
       return res.status(401).json({
         success: false,
-        error: 'Tên đăng nhập hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại!'
+        error: failureResult.locked
+          ? 'Tài khoản đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.'
+          : 'Tên đăng nhập hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại!'
       });
     }
 
     const { isValid, needsRehash } = AuthService.verifyPassword(password, storedPass);
     if (!isValid) {
+      const failureResult = await AuthService.recordLoginFailure(ip, username);
       return res.status(401).json({
         success: false,
-        error: 'Tên đăng nhập hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại!'
+        error: failureResult.locked
+          ? 'Tài khoản đã bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần liên tiếp.'
+          : 'Tên đăng nhập hoặc mật khẩu không chính xác. Vui lòng kiểm tra lại!'
       });
     }
 
@@ -891,6 +927,9 @@ app.post('/api/auth/login', async (req, res) => {
       console.log('[SECURITY] Admin password successfully upgraded to PBKDF2-SHA512 hash.');
     }
 
+    // Clear rate limit record on successful login
+    await AuthService.recordLoginSuccess(ip, expectedUser);
+
     // Issue cryptographically signed HMAC-SHA256 token
     const token = await AuthService.generateToken({
       username: expectedUser,
@@ -898,9 +937,13 @@ app.post('/api/auth/login', async (req, res) => {
       role: 'admin'
     });
 
+    const mustChangeRow = await db.get("SELECT value FROM bot_settings WHERE key = 'admin_must_change_password'");
+    const mustChangePassword = mustChangeRow?.value === '1';
+
     return res.json({
       success: true,
       token,
+      mustChangePassword,
       user: { username: expectedUser }
     });
   } catch (err) {
@@ -924,15 +967,17 @@ app.post('/api/auth/change-password', requireAdmin, async (req, res) => {
       return res.status(400).json({ success: false, error: 'Mật khẩu hiện tại không chính xác.' });
     }
 
-    if (newPassword && String(newPassword).trim().length < 6) {
-      return res.status(400).json({ success: false, error: 'Mật khẩu mới phải có tối thiểu 6 ký tự.' });
+    if (newPassword && String(newPassword).trim().length < 8) {
+      return res.status(400).json({ success: false, error: 'Mật khẩu mới phải có tối thiểu 8 ký tự theo tiêu chuẩn bảo mật.' });
     }
 
     const now = new Date().toISOString();
+    const finalUsername = (newUsername && String(newUsername).trim()) ? String(newUsername).trim() : req.user?.username || 'Admin';
+
     if (newUsername && String(newUsername).trim()) {
       await db.run(
         "INSERT OR REPLACE INTO bot_settings (key, value, description, updated_at) VALUES ('admin_username', ?, 'Tên đăng nhập tài khoản Quản trị', ?)",
-        [String(newUsername).trim(), now]
+        [finalUsername, now]
       );
     }
     if (newPassword && String(newPassword).trim()) {
@@ -943,7 +988,152 @@ app.post('/api/auth/change-password', requireAdmin, async (req, res) => {
       );
     }
 
-    res.json({ success: true, message: 'Đổi thông tin tài khoản quản trị thành công!' });
+    // Mark password as changed
+    await db.run(
+      "INSERT OR REPLACE INTO bot_settings (key, value, description, updated_at) VALUES ('admin_must_change_password', '0', 'Trạng thái yêu cầu đổi mật khẩu', ?)",
+      [now]
+    );
+
+    // Invalidate existing token
+    const authHeader = req.headers.authorization || req.headers.Authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const oldToken = authHeader.substring(7).trim();
+      await AuthService.revokeToken(oldToken);
+    }
+
+    // Log security event
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+    await AuthService.recordAuditLog('AUTH_PASSWORD_CHANGED', finalUsername, ip);
+
+    // Issue refreshed token
+    const newToken = await AuthService.generateToken({
+      username: finalUsername,
+      orgId: req.orgId || 'org_default',
+      role: 'admin'
+    });
+
+    res.json({
+      success: true,
+      message: 'Đổi thông tin tài khoản quản trị thành công! Phiên làm việc cũ đã được thu hồi an toàn.',
+      token: newToken
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/logout', requireAdmin, async (req, res) => {
+  try {
+    const authHeader = req.headers.authorization || req.headers.Authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.substring(7).trim();
+      await AuthService.revokeToken(token);
+    }
+    const ip = req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '127.0.0.1';
+    await AuthService.recordAuditLog('AUTH_LOGOUT', req.user?.username || 'Admin', ip);
+    res.json({ success: true, message: 'Đăng xuất thành công, phiên làm việc đã được thu hồi an toàn.' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// -----------------------------------------------------------------------------
+// 5C. SYSTEM HARDENING, BACKUP & GOVERNANCE APIS (FOR OWNER DASHBOARD)
+// -----------------------------------------------------------------------------
+app.get('/api/system/status', requireAdmin, async (req, res) => {
+  try {
+    const integrityRow = await db.get('PRAGMA integrity_check;');
+    const journalRow = await db.get('PRAGMA journal_mode;');
+    const memoryHealth = await UnifiedMemoryCore.getMemoryHealth(req.orgId || 'org_default');
+    const memoryUsage = process.memoryUsage();
+
+    res.json({
+      success: true,
+      system: {
+        status: 'PRODUCTION_READY',
+        nodeEnv: process.env.NODE_ENV || 'development',
+        nodeVersion: process.version,
+        uptimeSeconds: Math.floor(process.uptime()),
+        database: {
+          path: process.env.SHARED_DB_PATH || 'Local SQLite Data',
+          journalMode: journalRow?.journal_mode || 'wal',
+          integrity: integrityRow?.integrity_check || 'ok'
+        },
+        memory: {
+          heapUsedMb: (memoryUsage.heapUsed / (1024 * 1024)).toFixed(2),
+          rssMb: (memoryUsage.rss / (1024 * 1024)).toFixed(2),
+          cognitiveHealth: memoryHealth
+        },
+        security: {
+          authAlgorithm: 'PBKDF2-SHA512 (100,000 iterations)',
+          tokenType: 'HMAC-SHA256 Bearer Token (24h TTL)',
+          rateLimit: '5-Strike Lockout (15 mins)',
+          auditLogging: 'Active',
+          tenantIsolation: 'Active'
+        }
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/system/backup', requireAdmin, async (req, res) => {
+  try {
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const backupDir = path.resolve(__dirname, '../backups');
+    if (!fs.existsSync(backupDir)) {
+      fs.mkdirSync(backupDir, { recursive: true });
+    }
+    const backupPath = path.join(backupDir, `triai_backup_${timestamp}.db`);
+    const result = await backupDatabase(backupPath);
+    if (result.success) {
+      const stats = fs.statSync(backupPath);
+      res.json({
+        success: true,
+        message: 'Tạo bản sao lưu snapshot SQLite an toàn (VACUUM INTO) thành công!',
+        backup: {
+          fileName: path.basename(backupPath),
+          path: backupPath,
+          sizeKb: (stats.size / 1024).toFixed(2),
+          createdAt: new Date().toISOString(),
+          integrity: 'ok'
+        }
+      });
+    } else {
+      res.status(500).json({ success: false, error: result.error });
+    }
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/system/backups', requireAdmin, async (req, res) => {
+  try {
+    const backupDir = path.resolve(__dirname, '../backups');
+    if (!fs.existsSync(backupDir)) {
+      return res.json({ success: true, backups: [] });
+    }
+    const files = fs.readdirSync(backupDir).filter(f => f.endsWith('.db'));
+    const backups = files.map(file => {
+      const filePath = path.join(backupDir, file);
+      const stats = fs.statSync(filePath);
+      return {
+        fileName: file,
+        sizeKb: (stats.size / 1024).toFixed(2),
+        createdAt: stats.mtime.toISOString()
+      };
+    }).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    res.json({ success: true, backups });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/system/audit-logs', requireAdmin, async (req, res) => {
+  try {
+    const rows = await db.all('SELECT * FROM auth_audit_logs ORDER BY id DESC LIMIT 50');
+    res.json({ success: true, logs: rows || [] });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

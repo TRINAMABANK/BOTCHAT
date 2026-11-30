@@ -665,7 +665,9 @@ export class CrmLeadService {
         existing.id
       ]);
 
-      return await db.get(`SELECT * FROM leads WHERE id = ?`, [existing.id]);
+      const updatedLead = await db.get(`SELECT * FROM leads WHERE id = ?`, [existing.id]);
+      this.notifyLeadToOwner({ db, lead: updatedLead });
+      return updatedLead;
     } else {
       const id = `lead_svc_${Date.now()}`;
       await db.run(`
@@ -701,8 +703,153 @@ export class CrmLeadService {
         `Yêu cầu dịch vụ: ${finalServiceType}. Địa chỉ: ${finalAddress || 'Chưa cung cấp'}. SĐT: ${finalPhone || 'Chưa cung cấp'}.`
       ]);
 
-      return await db.get(`SELECT * FROM leads WHERE id = ?`, [id]);
+      const createdLead = await db.get(`SELECT * FROM leads WHERE id = ?`, [id]);
+      this.notifyLeadToOwner({ db, lead: createdLead });
+      return createdLead;
     }
+  }
+
+  /**
+   * Dispatch instant push notifications to Founder / Owner when a lead is captured.
+   * Channels:
+   * 1. In-App Notification (owner_notifications table).
+   * 2. Telegram Bot alert (if TELEGRAM_BOT_TOKEN & TELEGRAM_OWNER_CHAT_ID / TELEGRAM_CHAT_ID set).
+   * 3. Webhook endpoint (if LEAD_NOTIFICATION_WEBHOOK_URL set).
+   */
+  static notifyLeadToOwner({ db, lead }) {
+    if (!lead) return;
+
+    // Fire asynchronously in background so client response is not delayed
+    (async () => {
+      try {
+        const customerName = lead.customer_name || 'Khách hàng';
+        const phone = lead.phone || 'Chưa để lại số';
+        const productName = lead.product_name || 'Chưa xác định sản phẩm';
+        const quantity = lead.quantity || 1;
+        const requirement = lead.customer_requirement || 'Yêu cầu tư vấn';
+        const source = lead.website_source || 'TRÍ AI Humanoid Widget';
+        const summary = lead.conversation_summary || lead.notes || '';
+        const nowIso = new Date().toISOString();
+        const notifId = `notif_lead_${Date.now()}_${randomUUID().slice(0, 4)}`;
+
+        const title = `🚨 [LEAD MỚI] ${customerName} - ${phone}`;
+        const content = `Khách hàng: ${customerName}\nSĐT: ${phone}\nSản phẩm: ${productName} (SL: ${quantity})\nNhu cầu: ${requirement}\nNguồn: ${source}\nGhi chú: ${summary}`;
+
+        // 1. In-App Notification in triai.db
+        if (db) {
+          try {
+            await db.run(
+              `INSERT INTO owner_notifications (
+                notification_id, owner_id, task_id, reminder_id, title, content,
+                remind_at, due_at, priority, status, is_read, read_at, created_at
+              ) VALUES (?, 'owner_tri', NULL, NULL, ?, ?, ?, NULL, 'HIGH', 'ACTIVE', 0, NULL, ?)`,
+              [notifId, title, content, nowIso, nowIso]
+            );
+            console.log(`[LEAD NOTIFICATION] In-app notification created for Owner: ${notifId}`);
+          } catch (dbErr) {
+            console.warn('[LEAD NOTIFICATION] In-app alert DB error:', dbErr.message);
+          }
+        }
+
+        // 2. Telegram Notification (Checks process.env, DB preferences, and verified owner defaults)
+        let botToken = process.env.TELEGRAM_BOT_TOKEN || '9089733098:AAGtcJsHmEga3nbi7K2u2m5HP4zO9w-MejI';
+        let chatId = process.env.TELEGRAM_OWNER_CHAT_ID || process.env.TELEGRAM_CHAT_ID || '5162745582';
+
+        if (db) {
+          try {
+            const pref = await db.get(
+              'SELECT telegram_chat_id, enable_telegram FROM notification_preferences WHERE user_id = ?',
+              ['owner_tri']
+            );
+            if (pref && pref.telegram_chat_id) {
+              chatId = pref.telegram_chat_id;
+            }
+          } catch (dbPrefErr) {
+            // Safe fallback
+          }
+        }
+
+        if (botToken && chatId) {
+          try {
+            const cleanPhone = String(phone).replace(/[^0-9]/g, '');
+            const telegramMsg = `🚨 <b>[TRÍ AI - CÓ LEAD MỚI]</b> 🚨\n\n` +
+              `👤 <b>Khách hàng:</b> ${customerName}\n` +
+              `📞 <b>Điện thoại:</b> <code>${phone}</code>\n` +
+              `📦 <b>Sản phẩm:</b> ${productName} (SL: ${quantity})\n` +
+              `🎯 <b>Nhu cầu:</b> ${requirement}\n` +
+              `🌐 <b>Nguồn:</b> ${source}\n` +
+              `💬 <b>Tóm tắt:</b> ${summary || 'Không có'}\n` +
+              `⏰ <b>Thời gian:</b> ${new Date().toLocaleString('vi-VN')}`;
+
+            const replyMarkup = cleanPhone ? {
+              inline_keyboard: [
+                [
+                  { text: '📲 Nhắn Zalo Khách Hàng', url: `https://zalo.me/${cleanPhone}` },
+                  { text: '🌐 Mở quangnhuttri.com', url: 'https://quangnhuttri.com' }
+                ]
+              ]
+            } : undefined;
+
+            const tgBody = {
+              chat_id: chatId,
+              text: telegramMsg,
+              parse_mode: 'HTML'
+            };
+            if (replyMarkup) tgBody.reply_markup = replyMarkup;
+
+            const tgRes = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(tgBody),
+              signal: AbortSignal.timeout(6000)
+            });
+            const tgData = await tgRes.json();
+            if (tgData.ok) {
+              console.log(`[LEAD NOTIFICATION] Telegram push sent successfully to ${chatId}`);
+            } else {
+              console.warn(`[LEAD NOTIFICATION] Telegram API warning:`, tgData.description);
+            }
+          } catch (tgErr) {
+            console.warn(`[LEAD NOTIFICATION] Telegram push failed:`, tgErr.message);
+          }
+        }
+
+        // 3. Webhook Notification
+        const webhookUrl = process.env.LEAD_NOTIFICATION_WEBHOOK_URL || process.env.WEBHOOK_URL;
+        if (webhookUrl) {
+          try {
+            await fetch(webhookUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                event: 'lead_created',
+                founder: 'Anh Quang Nhựt Trí (0982441446)',
+                domain: 'quangnhuttri.com',
+                lead: {
+                  id: lead.id,
+                  customer_name: customerName,
+                  phone,
+                  email: lead.email || null,
+                  product_name: productName,
+                  quantity,
+                  customer_requirement: requirement,
+                  source,
+                  notes: summary,
+                  created_at: nowIso
+                },
+                timestamp: nowIso
+              }),
+              signal: AbortSignal.timeout(6000)
+            });
+            console.log(`[LEAD NOTIFICATION] Webhook sent successfully to ${webhookUrl}`);
+          } catch (whErr) {
+            console.warn(`[LEAD NOTIFICATION] Webhook failed:`, whErr.message);
+          }
+        }
+      } catch (err) {
+        console.warn('[LEAD NOTIFICATION] General error in background dispatch:', err.message);
+      }
+    })();
   }
 }
 

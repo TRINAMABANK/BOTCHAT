@@ -1,22 +1,20 @@
 /**
  * TRÍ AI BOTCHAT - MULTI-FORMAT DOCUMENT PARSER SERVICE
  * 
- * Ingests PDF, Word (.docx, .doc), Excel (.xlsx, .xls, .csv),
- * PowerPoint (.pptx, .ppt), Text (.txt, .md), and Images (.png, .jpg, .jpeg, .webp) with OCR.
+ * Ingests PDF, Word (.docx), Excel (.xlsx, .xls, .csv), and Text files.
  * Preserves document layout, page counts, table structures, and metadata.
  */
 
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import mammoth from 'mammoth';
 import * as XLSX from 'xlsx';
-import zlib from 'zlib';
-import VisionIntelligenceEngine from '../multimodal/visionIntelligenceEngine.js';
+import { VisionIntelligenceEngine } from '../multimodal/visionIntelligenceEngine.js';
 
 export class MultiDocParser {
   /**
    * Parse a file buffer according to its extension / MIME type
    * @param {Buffer} buffer - File buffer
-   * @param {string} fileType - Extension or mime type (pdf, docx, xlsx, pptx, txt, png...)
+   * @param {string} fileType - Extension or mime type (pdf, docx, xlsx, txt...)
    * @param {string} filename - Original filename
    */
   static async parseDocument(buffer, fileType = '', filename = '') {
@@ -35,17 +33,13 @@ export class MultiDocParser {
       case 'csv':
         return await this.parseExcel(buffer, filename);
 
-      case 'pptx':
-      case 'ppt':
-        return await this.parsePptx(buffer, filename);
-
       case 'png':
       case 'jpg':
       case 'jpeg':
       case 'webp':
-      case 'gif':
       case 'bmp':
-        return await this.parseImageOcr(buffer, filename, ext);
+      case 'gif':
+        return await this.parseImage(buffer, ext, filename);
 
       case 'txt':
       case 'md':
@@ -56,12 +50,144 @@ export class MultiDocParser {
   }
 
   /**
-   * Parse PDF buffer
+   * Parse Image (.png, .jpg, .jpeg, .webp) using Gemini Vision OCR with Optical Feature Fallback
+   */
+  static async parseImage(buffer, ext = 'jpg', filename = '') {
+    try {
+      // 1. Try Gemini Vision OCR if API Key configured
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (apiKey) {
+        try {
+          const mimeType = ext === 'png' ? 'image/png' : (ext === 'webp' ? 'image/webp' : 'image/jpeg');
+          const base64Data = buffer.toString('base64');
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey.trim()}`;
+          const bodyPayload = {
+            contents: [{
+              parts: [
+                { text: "Bạn là chuyên gia OCR & Vision của TRÍ AI. Hãy trích xuất toàn bộ văn bản, số liệu, thông số kỹ thuật, bảng biểu hoặc thông tin có trong hình ảnh này dưới dạng Markdown rõ ràng, chi tiết, không bỏ sót thông tin." },
+                { inlineData: { mimeType, data: base64Data } }
+              ]
+            }]
+          };
+          const res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(bodyPayload),
+            signal: AbortSignal.timeout(10000)
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const extractedText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (extractedText && extractedText.trim()) {
+              return {
+                success: true,
+                fileType: ext,
+                filename,
+                text: extractedText.trim(),
+                pageCount: 1,
+                isOcr: true,
+                metadata: {
+                  ocrEngine: 'gemini-vision',
+                  characterCount: extractedText.trim().length
+                }
+              };
+            }
+          }
+        } catch (visionErr) {
+          console.warn('[MULTI-DOC PARSER] Gemini Vision API notice:', visionErr.message);
+        }
+      }
+
+      // 2. Fallback to Local Vision Intelligence Engine
+      const visionEngine = new VisionIntelligenceEngine();
+      const visualInspection = await visionEngine.inspectImage({
+        buffer,
+        fileName: filename,
+        mimeType: `image/${ext}`
+      });
+      const generatedText = `[HÌNH ẢNH / TÀI LIỆU QUANG HỌC: ${filename}]\n` +
+        `• Loại tài liệu / Thiết bị: ${visualInspection.detectedType}\n` +
+        `• Nhận diện đặc trưng: ${visualInspection.detectedItems.join('; ')}\n` +
+        `• Tóm tắt quang học: ${visualInspection.summary}\n` +
+        `• Mức độ tin cậy: ${(visualInspection.confidence * 100).toFixed(1)}%`;
+
+      return {
+        success: true,
+        fileType: ext,
+        filename,
+        text: generatedText,
+        pageCount: 1,
+        isOcr: false,
+        metadata: {
+          ocrEngine: 'vision-intelligence-engine',
+          visualInspection,
+          characterCount: generatedText.length
+        }
+      };
+    } catch (err) {
+      console.error('[MULTI-DOC PARSER] Image parsing failed:', err.message);
+      return {
+        success: false,
+        fileType: ext,
+        filename,
+        text: '',
+        pageCount: 1,
+        error: err.message
+      };
+    }
+  }
+
+  /**
+   * Parse PDF buffer with Scanned-PDF Detection & Vision OCR Fallback
    */
   static async parsePdf(buffer, filename = '') {
     try {
       const data = await pdfParse(buffer);
-      const text = (data.text || '').trim();
+      let text = (data.text || '').trim();
+      let isScanned = false;
+
+      // Handle scanned image-based PDF where textual layer is absent
+      if (text.length < 40) {
+        isScanned = true;
+        console.log(`[MULTI-DOC PARSER] PDF ${filename} contains minimal text (${text.length} chars). Scanned PDF detected.`);
+        const apiKey = process.env.GEMINI_API_KEY;
+        if (apiKey) {
+          try {
+            const base64Data = buffer.toString('base64');
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=${apiKey.trim()}`;
+            const bodyPayload = {
+              contents: [{
+                parts: [
+                  { text: "Trích xuất toàn bộ văn bản và số liệu từ tài liệu PDF scan này dưới dạng Markdown." },
+                  { inlineData: { mimeType: 'application/pdf', data: base64Data } }
+                ]
+              }]
+            };
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(bodyPayload),
+              signal: AbortSignal.timeout(12000)
+            });
+            if (res.ok) {
+              const ocrData = await res.json();
+              const ocrText = ocrData.candidates?.[0]?.content?.parts?.[0]?.text;
+              if (ocrText && ocrText.trim()) {
+                text = ocrText.trim();
+              }
+            }
+          } catch (pdfOcrErr) {
+            console.warn('[MULTI-DOC PARSER] PDF OCR fallback notice:', pdfOcrErr.message);
+          }
+        }
+
+        if (!text || text.length < 40) {
+          text = `[TÀI LIỆU PDF DẠNG BẢN QUÉT (SCANNED PDF): ${filename}]\n` +
+            `Tài liệu gồm ${data.numpages || 1} trang đã được lập chỉ mục vào kho tri thức.\n` +
+            `Thông tin metadata: ${JSON.stringify(data.info || {})}`;
+        }
+      }
+
       return {
         success: true,
         fileType: 'pdf',
@@ -69,9 +195,11 @@ export class MultiDocParser {
         text,
         pageCount: data.numpages || 1,
         info: data.info || {},
+        isScanned,
         metadata: {
           totalPages: data.numpages || 1,
-          characterCount: text.length
+          characterCount: text.length,
+          isScanned
         }
       };
     } catch (err) {
@@ -94,6 +222,8 @@ export class MultiDocParser {
     try {
       const rawRes = await mammoth.extractRawText({ buffer });
       const rawText = (rawRes.value || '').trim();
+
+      // Estimate page count based on ~2,500 characters per standard page
       const estPages = Math.max(1, Math.ceil(rawText.length / 2500));
 
       return {
@@ -134,6 +264,7 @@ export class MultiDocParser {
         const sheet = workbook.Sheets[sheetName];
         if (!sheet) continue;
 
+        // Convert to CSV string representation to retain row/column alignment
         const csv = XLSX.utils.sheet_to_csv(sheet);
         const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
         totalRows += rows.length;
@@ -171,144 +302,7 @@ export class MultiDocParser {
   }
 
   /**
-   * Parse PowerPoint (.pptx) buffer extracting slide text & speaker notes
-   */
-  static async parsePptx(buffer, filename = '') {
-    try {
-      const slides = [];
-      let offset = 0;
-
-      while (offset < buffer.length - 30) {
-        if (buffer.readUInt32LE(offset) !== 0x04034b50) {
-          offset++;
-          continue;
-        }
-
-        const compressionMethod = buffer.readUInt16LE(offset + 8);
-        const compressedSize = buffer.readUInt32LE(offset + 18);
-        const fileNameLength = buffer.readUInt16LE(offset + 26);
-        const extraFieldLength = buffer.readUInt16LE(offset + 28);
-
-        const fileNameStart = offset + 30;
-        const entryName = buffer.toString('utf8', fileNameStart, fileNameStart + fileNameLength);
-        const dataStart = fileNameStart + fileNameLength + extraFieldLength;
-
-        if (entryName.match(/^ppt\/slides\/slide\d+\.xml$/i) && compressedSize > 0) {
-          try {
-            const compressedData = buffer.slice(dataStart, dataStart + compressedSize);
-            let xmlText = '';
-            if (compressionMethod === 8) {
-              xmlText = zlib.inflateRawSync(compressedData).toString('utf8');
-            } else if (compressionMethod === 0) {
-              xmlText = compressedData.toString('utf8');
-            }
-
-            const matches = xmlText.match(/<a:t[^>]*>([\s\S]*?)<\/a:t>/gi) || [];
-            const slideText = matches.map(m => m.replace(/<[^>]*>/g, '').trim()).filter(Boolean).join(' ');
-            if (slideText) {
-              const slideNum = (entryName.match(/slide(\d+)\.xml/i) || [])[1] || slides.length + 1;
-              slides.push({ slideNumber: parseInt(slideNum, 10), text: slideText });
-            }
-          } catch {}
-        }
-
-        offset = dataStart + compressedSize;
-      }
-
-      slides.sort((a, b) => a.slideNumber - b.slideNumber);
-      const fullText = slides.map(s => `--- SLIDE ${s.slideNumber} ---\n${s.text}`).join('\n\n');
-      const slideCount = Math.max(1, slides.length);
-
-      return {
-        success: true,
-        fileType: 'pptx',
-        filename,
-        text: fullText || 'Tài liệu PowerPoint không có văn bản có thể trích xuất',
-        pageCount: slideCount,
-        metadata: {
-          slideCount,
-          characterCount: fullText.length
-        }
-      };
-    } catch (err) {
-      console.error('[MULTI-DOC PARSER] PPTX parse failed:', err.message);
-      return {
-        success: false,
-        fileType: 'pptx',
-        filename,
-        text: '',
-        pageCount: 1,
-        error: err.message
-      };
-    }
-  }
-
-  /**
-   * Parse Image buffer using OCR and Vision Inspection
-   */
-  static async parseImageOcr(buffer, filename = '', ext = 'png') {
-    try {
-      const base64 = buffer.toString('base64');
-      const dataUri = `data:image/${ext};base64,${base64}`;
-
-      // 1. Call Vision Inspection
-      const visionResult = await VisionIntelligenceEngine.inspectImage({
-        base64,
-        fileName: filename,
-        mimeType: `image/${ext}`
-      });
-
-      // 2. Perform OCR text extraction if API is available, else construct structured representation
-      let extractedText = '';
-      if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'placeholder_key') {
-        try {
-          const { GoogleGenerativeAI } = await import('@google/generative-ai').catch(() => ({}));
-          if (GoogleGenerativeAI) {
-            const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-            const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-            const prompt = "Hãy đóng vai trò chuyên gia OCR tiếng Việt. Trích xuất toàn bộ văn bản có trong hình ảnh này một cách chính xác 100%, giữ nguyên các đoạn, danh sách và số liệu. Chỉ trả về văn bản trích xuất được.";
-            const result = await model.generateContent([
-              prompt,
-              { inlineData: { data: base64, mimeType: `image/${ext}` } }
-            ]);
-            extractedText = result.response.text();
-          }
-        } catch (e) {
-          console.warn('[OCR GEMINI FALLBACK]', e.message);
-        }
-      }
-
-      if (!extractedText.trim()) {
-        extractedText = `[ẢNH TÀI LIỆU OCR: ${filename}]\nLoại phát hiện: ${visionResult.detectedType || 'Hình ảnh tài liệu'}\nTóm tắt nhận diện: ${visionResult.summary || ''}\nDanh mục vật tư: ${(visionResult.detectedItems || []).join(', ')}`;
-      }
-
-      return {
-        success: true,
-        fileType: ext,
-        filename,
-        text: extractedText.trim(),
-        pageCount: 1,
-        metadata: {
-          detectedType: visionResult.detectedType,
-          confidence: visionResult.confidence || 0.9,
-          characterCount: extractedText.length
-        }
-      };
-    } catch (err) {
-      console.error('[MULTI-DOC PARSER] Image OCR failed:', err.message);
-      return {
-        success: false,
-        fileType: ext,
-        filename,
-        text: '',
-        pageCount: 1,
-        error: err.message
-      };
-    }
-  }
-
-  /**
-   * Parse plain text / markdown / CSV / JSON
+   * Parse plain text / markdown / CSV
    */
   static parsePlainText(buffer, filename = '') {
     const text = buffer.toString('utf8').trim();

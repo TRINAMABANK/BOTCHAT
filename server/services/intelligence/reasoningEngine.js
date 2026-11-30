@@ -260,7 +260,8 @@ export class ReasoningEngine {
 
     if (primaryIntent === 'PRODUCT_CONSULTATION' || primaryIntent === 'SPEC_INQUIRY') {
       plan.capability = SYSTEM_CAPABILITIES.AI_SALES;
-      if (!slots.productName && !selectedProduct && conversationHistory.length === 0) {
+      const hasProductInMsg = message && /(máy in|may in|laptop|điện thoại|dien thoai|tổng đài|tong dai|brother|dell|hp|canon|lenovo|thinkpad|panasonic|asus|acer)/i.test(message);
+      if (!slots.productName && !selectedProduct && conversationHistory.length === 0 && !hasProductInMsg) {
         plan.dataSufficient = false;
         plan.clarificationQuestion = 'Dạ bạn đang quan tâm dòng máy hoặc thiết bị cụ thể nào (như laptop, máy in hay linh kiện) để em tư vấn chi tiết cho mình ạ?';
         plan.steps = ['ASK_PRODUCT_CLARIFICATION'];

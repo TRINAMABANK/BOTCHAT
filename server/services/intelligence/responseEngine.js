@@ -10,6 +10,9 @@
 
 import { VerificationEngine } from './verificationEngine.js';
 import { NaturalHumanConversationEngine } from './naturalHumanConversationEngine.js';
+import { VerifyAndControlEngine } from './verifyAndControlEngine.js';
+import { InternalMonologueEngine } from './internalMonologueEngine.js';
+import { ProactiveForesightEngine } from './proactiveForesightEngine.js';
 
 export class ResponseEngine {
   /**
@@ -66,7 +69,21 @@ export class ResponseEngine {
       }
     }
 
-    return {
+    // 2B. PROACTIVE STRATEGIC FORESIGHT (Tư duy đón đầu 3 bước - TRÍ AI Transcendent V3.0)
+    const foresightInsight = ProactiveForesightEngine.generateForesightInsight({
+      message: params.message,
+      recommendedProduct,
+      activeProduct: params.activeProduct || params.activeProductContext,
+      stage
+    });
+    if (foresightInsight && foresightInsight.foresightSnippet && !cleanedReply.includes('Góc nhìn cố vấn từ TRÍ AI')) {
+      cleanedReply += foresightInsight.foresightSnippet;
+    }
+
+    // 2C. SYSTEM 2 INTERNAL MONOLOGUE (Độc thoại nội tâm & Tự phản biện trước khi phát ngôn)
+    const monologue = InternalMonologueEngine.deliberate(params.message, params);
+
+    const formattedPayload = {
       success: true,
       reply: cleanedReply,
       revealCatalog: Boolean(revealCatalog),
@@ -84,15 +101,20 @@ export class ResponseEngine {
       products: params.products || [],
       citations,
       toolsUsed,
-      confidenceTag: confidenceTag || null
+      confidenceTag: confidenceTag || null,
+      internalMonologue: monologue,
+      foresightInsight: foresightInsight || null
     };
+
+    // 3. V7: VERIFY OUTPUT & CONTROL MECHANISMS (TRÍ AI Verify & Control Core)
+    return VerifyAndControlEngine.verifyAndControlOutput(formattedPayload, params);
   }
 
   /**
    * Helper for single-question clarification when crucial data is missing
    */
   static formatClarification(questionText = '', suggestedActions = []) {
-    return {
+    const clarPayload = {
       success: true,
       reply: questionText,
       revealCatalog: false,
@@ -102,8 +124,9 @@ export class ResponseEngine {
       requiresInput: 'TEXT_PROMPT',
       suggestedActions,
       citations: [],
-      toolsUsed: ['reasoning_engine']
+      toolsUsed: ['reasoning_engine', 'verify_and_control_engine']
     };
+    return VerifyAndControlEngine.verifyAndControlOutput(clarPayload, { message: questionText });
   }
 }
 

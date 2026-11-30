@@ -1695,7 +1695,12 @@ function detectMissingProductInquiry(message, normMessage, matchedProducts, matc
     /(?:soan cong van|thong bao noi bo|bien ban|viet thu|hop dong lao dong|van ban hanh chinh)/i,
     /(?:loi code|lap trinh|viet code|sua bug|python|javascript|react|cai win)/i,
     /(?:tam su|buon qua|ke chuyen|triet hoc|phong thuy|suc khoe|y te)/i,
-    /(?:ban la ai|em la ai|ban ten gi|khoe khong|hom nay the nao)/i
+    /(?:ban la ai|em la ai|ban ten gi|khoe khong|hom nay the nao)/i,
+    /(?:nguoi\s+yeu|ban\s+gai|ban\s+trai|vo\s+chong|ket\s+hon|yeu\s+chua|co\s+yeu|tinh\s+cam|hen\s+ho)\b/i,
+    /(?:bao\s+nhieu\s+tuoi|sinh\s+nam|may\s+tuoi|vui\s+khong|buon\s+khong|met\s+khong|met\s+moi|thong\s+minh|biet\s+noi\s+dua|thich\s+lam\s+gi|nho\s+anh|nho\s+em)\b/i,
+    /(?:di\s+tu|o\s+tu|danh\s+nhau|trom\s+cap|toi\s+pham|vi\s+pham|hop\s+dong\s+dan\s+su|luat\s+viet\s+nam|luat|phap\s+luat)\b/i,
+    /(?:hoat\s+dong\s+nhu\s+the\s+nao|la\s+gi|nhu\s+the\s+nao|tai\s+sao|vi\s+sao|nguyen\s+ly|giai\s+thich|hoc\s+tieng\s+anh|lap\s+ke\s+hoach)\b/i,
+    /(?:ket\s+giay|khong\s+khoi\s+dong|man\s+hinh\s+xanh|bi\s+loi|sua\s+loi|hu\s+hong)\b/i
   ];
   if (nonSalesPatterns.some(p => p.test(clean) || p.test(normMessage))) {
     return null;
@@ -1746,18 +1751,20 @@ function detectMissingProductInquiry(message, normMessage, matchedProducts, matc
 
   const isChatOrSysWord = (str) => /(?:chat|noi\s+dung|dung\s+chat|tin\s+nhan|lam\s+moi|xoa)/i.test(str);
 
-  // Pattern 1: Inquiring availability ("có bán X không", "có X không", "shop có X không", "bên bạn có X không", "em bán X không")
+  // Pattern 1: Inquiring availability ("có bán X không", "có sẵn X không", "shop có X không", "bên bạn có X không", "em bán X không")
   const p1 = clean.match(
-    /(?:em\s+co\s+ban|em\s+ban|shop\s+co\s+ban|shop\s+ban|ben\s+em\s+co\s+ban|ben\s+em\s+ban|ben\s+shop\s+co\s+ban|ben\s+shop\s+ban|ben\s+ban\s+co\s+ban|ben\s+ban\s+ban|co\s+ban|co\s+mau|co\s+dong|co\s+loai|ban\s+co\s+ban|shop\s+co|ben\s+ban\s+co|ben\s+em\s+co|ben\s+shop\s+co|co)\s+(.+?)(?:\s+thi\s+co\s+khong|\s+co\s+khong|\s+khong|\s+a\s*\?|\s*\?|$)/i
+    /(?:em\s+co\s+ban|em\s+ban|shop\s+co\s+ban|shop\s+ban|ben\s+em\s+co\s+ban|ben\s+em\s+ban|ben\s+shop\s+co\s+ban|ben\s+shop\s+ban|ben\s+ban\s+co\s+ban|ben\s+ban\s+ban|co\s+ban|co\s+san|co\s+mau|co\s+dong|co\s+loai|co\s+hang|co\s+kinh\s+doanh|ban\s+co\s+ban|shop\s+co|ben\s+ban\s+co|ben\s+em\s+co|ben\s+shop\s+co)\s+(.+?)(?:\s+thi\s+co\s+khong|\s+co\s+khong|\s+khong|\s+a\s*\?|\s*\?|$)/i
   );
   if (p1 && p1[1]) {
     const candidate = p1[1].trim();
     const normCand = removeVietnameseTones(candidate);
     const ignored = [
       'gi', 'nhung gi', 'san pham gi', 'mat hang gi', 'the', 'khong', 'chut', 'thoi gian',
-      'ai o day', 'mau nao khac', 'loai nao khac', 'nao khac', 'loai khac', 'mau khac', 'xem them'
+      'ai o day', 'mau nao khac', 'loai nao khac', 'nao khac', 'loai khac', 'mau khac', 'xem them',
+      'nguoi yeu', 'nguoi yeu chua', 'ban gai', 'ban trai', 'nguoi', 'ai do', 'ai', 'chuyen vui'
     ];
-    if (candidate.length >= 2 && !ignored.includes(normCand) && !isChatOrSysWord(normCand)) {
+    const isNonProductCand = /(?:nguoi\s+yeu|ban\s+gai|ban\s+trai|vo\s+chong|tinh\s+cam|hen\s+ho|tuoi|khoe|vui|buon|met|thong\s+minh|chuyen|luat|phap\s+luat|di\s+tu|trom\s+cap|danh\s+nhau|ai|tri\s+tue)/i.test(normCand);
+    if (candidate.length >= 2 && !ignored.includes(normCand) && !isNonProductCand && !isChatOrSysWord(normCand)) {
       return formatMissingProductName(candidate, contextField);
     }
   }
@@ -1769,7 +1776,9 @@ function detectMissingProductInquiry(message, normMessage, matchedProducts, matc
   if (p2 && p2[1]) {
     const candidate = p2[1].trim();
     const normCand = removeVietnameseTones(candidate);
-    if (candidate.length >= 2 && !isChatOrSysWord(normCand)) return formatMissingProductName(candidate, contextField);
+    const isGiftIntent = /(?:qua\s+cho|qua\s+tang|do\s+tang|tang\s+ban)\b/i.test(normCand);
+    const isNonProductCand = /(?:nguoi\s+yeu|ban\s+gai|ban\s+trai|chuyen|thong\s+tin|giup|ho\s+tro)/i.test(normCand);
+    if (candidate.length >= 2 && !isGiftIntent && !isNonProductCand && !isChatOrSysWord(normCand)) return formatMissingProductName(candidate, contextField);
   }
 
   // Pattern 3: Asking about / reiterating a spec / model ("anh hỏi 65 inch mà", "đang nói về 65 inch")
@@ -2472,6 +2481,7 @@ export class SalesEngine {
           status: enrichedLead.lead_status
         };
         console.log(`[CRM INTEGRATION] New Lead created: ${enrichedLead.id} (${enrichedLead.customer_name} - ${enrichedLead.phone}) - Product: ${enrichedLead.product_name}`);
+        CrmLeadService.notifyLeadToOwner({ db, lead: enrichedLead });
       }
     }
 
@@ -3502,6 +3512,21 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
         status: 'NEW – WAITING FOR OWNER CONTACT'
       };
       console.log(`[CRM INTEGRATION] Step-by-step Order Lead created: ${leadId} (${flow.name} - ${flow.phone})`);
+      CrmLeadService.notifyLeadToOwner({
+        db,
+        lead: {
+          id: leadId,
+          customer_name: orderCustomerName,
+          phone: flow.phone,
+          email: extractedEmail || customerInfo?.email || null,
+          product_name: flow.productName,
+          quantity: flow.quantity,
+          customer_requirement: 'Đặt mua ngay',
+          website_source: 'TRÍ AI Humanoid Widget',
+          conversation_summary: orderSummary,
+          notes: `Đơn đặt hàng từng bước: ${flow.productName} × ${flow.quantity} ${unit}${subtotalText}.`
+        }
+      });
     } else {
       flow.leadId = existingLead.id;
     }

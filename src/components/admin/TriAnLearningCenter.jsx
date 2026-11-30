@@ -2351,12 +2351,12 @@ export default function TriAnLearningCenter() {
               {/* Mode B: File Upload */}
               {teachingMode === 'FILE_UPLOAD' && (
                 <div className="space-y-2">
-                  <label className="text-slate-300 font-bold block mb-1">Tải file tài liệu (PDF, Word, Excel, CSV, TXT)</label>
+                  <label className="text-slate-300 font-bold block mb-1">Tải file tài liệu hoặc hình ảnh (PDF, Word, Excel, CSV, TXT, PNG, JPG)</label>
                   <div className="border-2 border-dashed border-slate-700 hover:border-cyan-400 rounded-2xl p-6 text-center cursor-pointer bg-slate-950/60 transition-all">
                     <input
                       type="file"
                       id="docFileModal"
-                      accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt"
+                      accept=".pdf,.docx,.doc,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.webp"
                       onChange={handleFileChange}
                       className="hidden"
                     />
@@ -2365,7 +2365,7 @@ export default function TriAnLearningCenter() {
                       <span className="font-semibold text-white">
                         {studioFile ? studioFile.name : 'Bấm để chọn file hoặc kéo thả tài liệu vào đây'}
                       </span>
-                      <span className="text-[10px] text-slate-500 mt-1">Hỗ trợ PDF, Word .docx, Excel .xlsx, CSV, TXT</span>
+                      <span className="text-[10px] text-slate-500 mt-1">Hỗ trợ PDF, Word .docx, Excel .xlsx, CSV, TXT, Ảnh quét & OCR (PNG, JPG, WebP)</span>
                     </label>
                   </div>
                 </div>

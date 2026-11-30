@@ -229,6 +229,8 @@ export class RagService {
         sheetName: c.sheet_name,
         content: c.content,
         score: c.score,
+        lexicalScore: c.lexicalScore,
+        vectorSim: c.vectorSim,
         matchType: 'HYBRID_DENSE_RAG',
         citationLabel: c.source_url
           ? `[Nguồn: ${c.doc_title} (${c.source_url})]`

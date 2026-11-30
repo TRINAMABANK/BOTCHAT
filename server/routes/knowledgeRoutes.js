@@ -15,14 +15,12 @@ import { createRequire } from 'module';
 import db from '../db.js';
 import { RagService } from '../services/ragService.js';
 import { ExcelParser } from '../services/parsers/excelParser.js';
+import { MultiDocParser } from '../services/parsers/multiDocParser.js';
 import { WebSearchService } from '../services/webSearchService.js';
 import { CentralBrainService } from '../services/centralBrainService.js';
 import { requireAdmin } from '../middleware/authMiddleware.js';
-import { UnifiedKnowledgePipelineService } from '../services/knowledge/unifiedKnowledgePipeline.js';
-import { WebKnowledgeExtractor } from '../services/crawler/webKnowledgeExtractor.js';
 import { isSafePublicUrl } from '../utils/ssrfProtection.js';
-
-const activeCrawlerTasks = new Map();
+import * as cheerio from 'cheerio';
 
 const require = createRequire(import.meta.url);
 const pdfParse = require('pdf-parse');
@@ -84,7 +82,7 @@ router.get('/stats', async (req, res) => {
 // -----------------------------------------------------------------------------
 router.get('/documents', async (req, res) => {
   try {
-    const { scope, orgId = 'org_default', approvalStatus, productScope } = req.query;
+    const { scope, orgId = 'org_default', approvalStatus } = req.query;
 
     let sql = 'SELECT * FROM knowledge_documents WHERE 1=1';
     const params = [];
@@ -104,11 +102,6 @@ router.get('/documents', async (req, res) => {
       params.push(approvalStatus);
     }
 
-    if (productScope && productScope !== 'all') {
-      sql += ' AND (product_scope = "all" OR product_scope = ? OR product_scope IS NULL)';
-      params.push(productScope);
-    }
-
     sql += ' ORDER BY created_at DESC';
     const documents = await db.all(sql, params);
     res.json({ success: true, documents });
@@ -125,9 +118,8 @@ router.post('/documents/upload', async (req, res) => {
       dataUrl,
       rawText,
       scope = 'global',
-      productScope = 'all',
       orgId = 'org_default',
-      approvalStatus = 'PENDING_REVIEW'
+      approvalStatus = 'APPROVED'
     } = req.body;
 
     // Enforce Tenant Isolation: authenticated admin orgId overrides unverified client input
@@ -153,14 +145,30 @@ router.post('/documents/upload', async (req, res) => {
       const filePath = path.join(docsUploadDir, savedFileName);
       fs.writeFileSync(filePath, buffer);
 
+      // Persist structured sheets & rows for exact computations
       const parsedExcel = await ExcelParser.parseAndPersist(buffer, {
         title: docTitle,
         orgId: effectiveOrgId
       });
 
-      // Update product_scope on document record
-      if (parsedExcel.documentId) {
-        await db.run('UPDATE knowledge_documents SET product_scope = ?, source_origin = "UPLOAD", original_filename = ? WHERE id = ?', [productScope, fileName || 'data.xlsx', parsedExcel.documentId]);
+      // ALSO parse textual tables and ingest into RAG chunks so Central Brain can retrieve product lists and rows
+      let ragIngested = null;
+      try {
+        const parsedText = await MultiDocParser.parseExcel(buffer, fileName || 'data.xlsx');
+        if (parsedText && parsedText.text) {
+          ragIngested = await RagService.ingestDocument({
+            title: docTitle,
+            fileType: ext,
+            filePath,
+            content: parsedText.text,
+            orgId: effectiveOrgId,
+            scope,
+            approvalStatus: 'APPROVED',
+            pageCount: parsedText.pageCount || 1
+          });
+        }
+      } catch (xlRagErr) {
+        console.warn('[EXCEL RAG INGESTION WARNING]', xlRagErr.message);
       }
 
       return res.json({
@@ -169,85 +177,62 @@ router.post('/documents/upload', async (req, res) => {
         documentId: parsedExcel.documentId,
         title: docTitle,
         sheetCount: parsedExcel.sheetCount,
-        sheets: parsedExcel.sheets
+        sheets: parsedExcel.sheets,
+        totalChunks: ragIngested?.totalChunks || 0,
+        status: 'READY'
       });
     }
 
-    // 2. Multi-Format Pipeline (PDF, DOCX, PPTX, TXT, OCR Images)
-    let buffer = null;
+    // 2. Text / PDF / DOC / DOCX document
+    let contentToIngest = rawText || '';
+    let pageCount = 1;
+    let savedFilePath = null;
+
     if (dataUrl) {
       const base64Data = dataUrl.replace(/^data:.*?;base64,/, '');
-      buffer = Buffer.from(base64Data, 'base64');
-    }
+      const fileBuffer = Buffer.from(base64Data, 'base64');
 
-    const ingested = await UnifiedKnowledgePipelineService.ingest({
-      title: docTitle,
-      sourceType: 'UPLOAD',
-      originalFilename: fileName || null,
-      fileType: ext,
-      buffer,
-      rawText: rawText || '',
-      orgId: effectiveOrgId,
-      scope,
-      productScope,
-      approvalStatus,
-      skipDuplicate: false
-    });
+      // Save raw file to disk for persistence & future audits
+      const savedFileName = `${Date.now()}_${(fileName || `doc.${ext}`).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      savedFilePath = path.join(docsUploadDir, savedFileName);
+      fs.writeFileSync(savedFilePath, fileBuffer);
 
-    res.json({
-      success: true,
-      type: 'unified_document',
-      ...ingested
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-router.post('/documents/batch-upload', async (req, res) => {
-  try {
-    const {
-      files = [],
-      scope = 'global',
-      productScope = 'all',
-      orgId = 'org_default',
-      approvalStatus = 'PENDING_REVIEW'
-    } = req.body;
-
-    const effectiveOrgId = req.orgId || orgId || 'org_default';
-
-    if (!Array.isArray(files) || files.length === 0) {
-      return res.status(400).json({ success: false, error: 'Danh sách tệp tải lên không được rỗng' });
-    }
-
-    const batchResult = await UnifiedKnowledgePipelineService.processBatchFiles({
-      files,
-      orgId: effectiveOrgId,
-      scope,
-      productScope,
-      approvalStatus
-    });
-
-    res.json({ success: true, ...batchResult });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-router.get('/documents/batch-status/:batchId', async (req, res) => {
-  try {
-    const batch = await db.get('SELECT * FROM knowledge_batch_uploads WHERE id = ?', [req.params.batchId]);
-    if (!batch) {
-      return res.status(404).json({ success: false, error: 'Không tìm thấy phiên tải lên này' });
-    }
-
-    res.json({
-      success: true,
-      batch: {
-        ...batch,
-        error_log: JSON.parse(batch.error_log_json || '[]'),
-        percentComplete: batch.total_files > 0 ? Math.round((batch.processed_files / batch.total_files) * 100) : 0
+      // Use MultiDocParser to accurately parse PDF, DOCX (mammoth), DOC, TXT, MD
+      try {
+        const parsed = await MultiDocParser.parseDocument(fileBuffer, ext, fileName || `doc.${ext}`);
+        if (parsed && parsed.success && parsed.text) {
+          contentToIngest = parsed.text;
+          pageCount = parsed.pageCount || 1;
+        } else {
+          contentToIngest = fileBuffer.toString('utf-8');
+        }
+      } catch (parseErr) {
+        console.warn('[DOC PARSE MULTI FAILED]', parseErr.message);
+        contentToIngest = fileBuffer.toString('utf-8');
       }
+    }
+
+    if (!contentToIngest.trim()) {
+      return res.status(400).json({ success: false, error: 'Tài liệu không có nội dung văn bản hợp lệ hoặc không trích xuất được chữ.' });
+    }
+
+    const effectiveApproval = approvalStatus || 'APPROVED';
+    const ingested = await RagService.ingestDocument({
+      title: docTitle,
+      fileType: ext,
+      filePath: savedFilePath,
+      content: contentToIngest,
+      orgId: effectiveOrgId,
+      scope,
+      approvalStatus: effectiveApproval,
+      pageCount
+    });
+
+    res.json({
+      success: true,
+      type: 'text_document',
+      status: 'READY',
+      ...ingested
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -343,55 +328,110 @@ router.get('/sources', async (req, res) => {
 
 router.post('/sources/crawl', async (req, res) => {
   try {
-    const { url, title, orgId = 'org_default', scope = 'global', productScope = 'all', approvalStatus = 'APPROVED' } = req.body;
-    if (!url || typeof url !== 'string') {
-      return res.status(400).json({ success: false, error: 'Thiếu URL nguồn cần crawl' });
+    const { url, title, orgId = 'org_default' } = req.body;
+    if (!url || typeof url !== 'string' || !url.trim()) {
+      return res.status(400).json({ success: false, error: 'Thiếu URL nguồn cần cào dữ liệu' });
     }
 
-    const effectiveOrgId = req.orgId || orgId || 'org_default';
-
-    // 1. SSRF Safety Gate
-    const ssrfCheck = await isSafePublicUrl(url);
+    // 1. SSRF Protection: Check URL safety and DNS resolution
+    const ssrfCheck = await isSafePublicUrl(url.trim());
     if (!ssrfCheck.safe) {
-      return res.status(400).json({ success: false, error: `URL không hợp lệ hoặc bị chặn bởi SSRF Protection: ${ssrfCheck.reason}` });
+      return res.status(400).json({ success: false, error: `Bảo vệ SSRF: ${ssrfCheck.reason}` });
     }
-    const cleanUrl = ssrfCheck.cleanUrl;
 
-    // 2. Fetch page directly with respectful User-Agent
-    let cleanText = '';
-    let pageTitle = title || '';
-    let contentHash = '';
+    const targetUrl = ssrfCheck.cleanUrl || url.trim();
 
+    // 2. Fetch real webpage content with timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+    let response;
     try {
-      const resp = await fetch(cleanUrl, {
+      response = await fetch(targetUrl, {
+        method: 'GET',
         headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; TriAIKnowledgeCrawler/2.0; +https://quangnhuttri.com)'
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 TRÍ-AI-Crawler/2027.1',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,text/plain;q=0.8,*/*;q=0.7',
+          'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7'
         },
-        signal: AbortSignal.timeout(9000)
+        signal: controller.signal
       });
+    } catch (fetchErr) {
+      clearTimeout(timeoutId);
+      const isTimeout = fetchErr.name === 'AbortError';
+      return res.status(400).json({
+        success: false,
+        error: isTimeout ? 'Hết thời gian chờ kết nối trang web (Timeout 12s)' : `Lỗi kết nối website: ${fetchErr.message}`
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
-      if (resp.ok) {
-        const html = await resp.text();
-        const extracted = WebKnowledgeExtractor.extract(html, cleanUrl);
-        if (extracted.success && extracted.cleanText) {
-          cleanText = extracted.cleanText;
-          if (!pageTitle) pageTitle = extracted.title;
-          contentHash = extracted.contentHash;
+    if (!response.ok) {
+      return res.status(400).json({
+        success: false,
+        error: `Trang web phản hồi mã lỗi HTTP ${response.status} (${response.statusText})`
+      });
+    }
+
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('text/html') && !contentType.includes('text/plain') && !contentType.includes('application/xhtml+xml')) {
+      return res.status(400).json({
+        success: false,
+        error: `Định dạng dữ liệu (${contentType}) không được hỗ trợ để đọc nội dung bài viết`
+      });
+    }
+
+    const html = await response.text();
+    if (!html || html.length < 50) {
+      return res.status(400).json({ success: false, error: 'Trang web trả về nội dung rỗng' });
+    }
+
+    // 3. Parse HTML and extract clean readable article content
+    const $ = cheerio.load(html);
+
+    // Remove noise: scripts, styles, navigations, footers, headers, forms, ads
+    $('script, style, noscript, nav, footer, header, svg, iframe, form, .ad, .ads, .banner, .advertisement, #cookie-banner').remove();
+
+    const pageTitle = title || $('title').text().trim() || $('h1').first().text().trim() || `Nguồn Web: ${new URL(targetUrl).hostname}`;
+
+    // Extract headings, paragraphs, and tables
+    const contentParts = [];
+    const mainContainer = $('main, article, #content, .content, #main, .post-content, .entry-content, body').first();
+
+    mainContainer.find('h1, h2, h3, h4, p, li, table').each((_, el) => {
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'table') {
+        const tableRows = [];
+        $(el).find('tr').each((_, tr) => {
+          const cells = [];
+          $(tr).find('th, td').each((_, td) => {
+            cells.push($(td).text().replace(/\s+/g, ' ').trim());
+          });
+          if (cells.length > 0) tableRows.push(cells.join(' | '));
+        });
+        if (tableRows.length > 0) {
+          contentParts.push(tableRows.join('\n'));
+        }
+      } else {
+        const text = $(el).text().replace(/\s+/g, ' ').trim();
+        if (text && text.length > 15) {
+          contentParts.push(text);
         }
       }
-    } catch (fetchErr) {
-      console.warn('[CRAWL FETCH FALLBACK]', fetchErr.message);
+    });
+
+    const fullExtractedContent = contentParts.length > 0
+      ? contentParts.join('\n\n')
+      : $('body').text().replace(/\s+/g, ' ').trim();
+
+    if (!fullExtractedContent || fullExtractedContent.length < 40) {
+      return res.status(400).json({
+        success: false,
+        error: 'Không trích xuất được văn bản có ý nghĩa từ trang web (trang có thể yêu cầu JavaScript/SPA hoặc chặn bot)'
+      });
     }
 
-    // 3. Fallback to WebSearchService if direct fetch was blocked by anti-bot
-    if (!cleanText) {
-      const webData = await WebSearchService.search(cleanUrl, 1);
-      const snippet = webData.results?.[0]?.snippet || `Nguồn crawl từ ${cleanUrl}`;
-      cleanText = `${snippet}`;
-      if (!pageTitle) pageTitle = webData.results?.[0]?.title || `Nguồn Web: ${new URL(cleanUrl).hostname}`;
-    }
-
-    const sourceTitle = pageTitle || `Nguồn Web: ${new URL(cleanUrl).hostname}`;
     const now = new Date().toISOString();
     const sourceId = `src_${randomUUID()}`;
 
@@ -399,207 +439,26 @@ router.post('/sources/crawl', async (req, res) => {
     await db.run(`
       INSERT INTO knowledge_sources (id, title, type, content, metadata_json, is_active, created_at)
       VALUES (?, ?, 'url', ?, ?, 1, ?)
-    `, [sourceId, sourceTitle, cleanText.slice(0, 500), JSON.stringify({ url: cleanUrl }), now]);
+    `, [sourceId, pageTitle, fullExtractedContent.slice(0, 1500), JSON.stringify({ url: targetUrl, contentLength: fullExtractedContent.length }), now]);
 
-    // 5. Ingest into Central Knowledge Base via Unified Pipeline
-    const ingested = await UnifiedKnowledgePipelineService.ingest({
-      title: sourceTitle,
-      sourceType: 'WEBSITE',
-      sourceUrl: cleanUrl,
-      rawText: cleanText,
+    // 5. Ingest into RAG with APPROVED status
+    const ingested = await RagService.ingestDocument({
+      title: pageTitle,
       fileType: 'url',
-      orgId: effectiveOrgId,
-      scope,
-      productScope,
-      approvalStatus,
-      skipDuplicate: false
+      content: `TIÊU ĐỀ: ${pageTitle}\nNGUỒN URL: ${targetUrl}\n\n${fullExtractedContent}`,
+      orgId,
+      scope: 'global',
+      approvalStatus: 'APPROVED'
     });
 
     res.json({
       success: true,
       sourceId,
-      title: sourceTitle,
+      title: pageTitle,
       ingestedChunks: ingested.totalChunks,
-      contentHash: ingested.contentHash,
-      documentId: ingested.documentId
+      status: 'READY',
+      extractedLength: fullExtractedContent.length
     });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// -----------------------------------------------------------------------------
-// 4B. ADVANCED MULTI-PAGE & BULK URL CRAWLER TASKS
-// -----------------------------------------------------------------------------
-router.get('/crawler/tasks', async (req, res) => {
-  try {
-    const orgId = req.orgId || req.query.orgId || 'org_default';
-    const tasks = await db.all('SELECT * FROM knowledge_crawler_tasks WHERE org_id = ? ORDER BY created_at DESC LIMIT 30', [orgId]);
-    res.json({ success: true, tasks });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-router.post('/crawler/start-task', async (req, res) => {
-  try {
-    const {
-      url,
-      urls = [],
-      crawlMode = 'SINGLE_PAGE',
-      maxUrls = 20,
-      orgId = 'org_default',
-      scope = 'global',
-      productScope = 'all',
-      approvalStatus = 'PENDING_REVIEW'
-    } = req.body;
-
-    const effectiveOrgId = req.orgId || orgId || 'org_default';
-
-    const targetUrls = new Set();
-    if (url && typeof url === 'string') targetUrls.add(url.trim());
-    if (Array.isArray(urls)) {
-      urls.forEach(u => u && typeof u === 'string' && targetUrls.add(u.trim()));
-    }
-
-    if (targetUrls.size === 0) {
-      return res.status(400).json({ success: false, error: 'Thiếu URL nguồn cần thu thập' });
-    }
-
-    const taskId = `ctask_${randomUUID()}`;
-    const now = new Date().toISOString();
-    const rootUrl = Array.from(targetUrls)[0];
-
-    // SSRF Validation on all input URLs
-    const verifiedUrls = [];
-    const rejectedUrls = [];
-    for (const u of targetUrls) {
-      const ssrfCheck = await isSafePublicUrl(u);
-      if (ssrfCheck.safe) {
-        verifiedUrls.push(ssrfCheck.cleanUrl);
-      } else {
-        rejectedUrls.push({ url: u, reason: ssrfCheck.reason });
-      }
-    }
-
-    if (verifiedUrls.length === 0) {
-      return res.status(400).json({
-        success: false,
-        error: 'Tất cả các URL đều không hợp lệ hoặc bị chặn bởi SSRF Protection',
-        rejectedUrls
-      });
-    }
-
-    await db.run(`
-      INSERT INTO knowledge_crawler_tasks (
-        id, org_id, root_url, crawl_mode, max_urls, urls_discovered, urls_crawled,
-        pages_ingested, pages_skipped, status, error_log_json, product_scope, started_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 'RUNNING', ?, ?, ?, ?, ?)
-    `, [taskId, effectiveOrgId, rootUrl, crawlMode, maxUrls, verifiedUrls.length, JSON.stringify(rejectedUrls), productScope, now, now, now]);
-
-    const abortController = new AbortController();
-    activeCrawlerTasks.set(taskId, abortController);
-
-    // Run crawling in background
-    (async () => {
-      let crawled = 0;
-      let ingested = 0;
-      let skipped = 0;
-      const taskErrors = [...rejectedUrls];
-
-      for (const currentUrl of verifiedUrls.slice(0, maxUrls)) {
-        if (abortController.signal.aborted) break;
-
-        try {
-          const resp = await fetch(currentUrl, {
-            signal: abortController.signal,
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (compatible; TriAIKnowledgeCrawler/2.0; +https://quangnhuttri.com)'
-            }
-          });
-
-          crawled++;
-          if (!resp.ok) {
-            taskErrors.push({ url: currentUrl, error: `HTTP ${resp.status}` });
-            continue;
-          }
-
-          const html = await resp.text();
-          const result = await UnifiedKnowledgePipelineService.ingestCrawledWebPage({
-            url: currentUrl,
-            html,
-            orgId: effectiveOrgId,
-            scope,
-            productScope,
-            approvalStatus
-          });
-
-          if (result.isDuplicate) {
-            skipped++;
-          } else {
-            ingested++;
-          }
-        } catch (crawlErr) {
-          taskErrors.push({ url: currentUrl, error: crawlErr.message });
-        }
-
-        await db.run(`
-          UPDATE knowledge_crawler_tasks
-          SET urls_crawled = ?, pages_ingested = ?, pages_skipped = ?, error_log_json = ?, updated_at = ?
-          WHERE id = ?
-        `, [crawled, ingested, skipped, JSON.stringify(taskErrors), new Date().toISOString(), taskId]);
-      }
-
-      const finishStatus = abortController.signal.aborted ? 'STOPPED' : 'COMPLETED';
-      await db.run(`
-        UPDATE knowledge_crawler_tasks
-        SET status = ?, finished_at = ?, updated_at = ?
-        WHERE id = ?
-      `, [finishStatus, new Date().toISOString(), new Date().toISOString(), taskId]);
-
-      activeCrawlerTasks.delete(taskId);
-    })();
-
-    res.json({
-      success: true,
-      taskId,
-      status: 'RUNNING',
-      discoveredUrls: verifiedUrls.length,
-      rejectedUrls
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-router.get('/crawler/task-status/:taskId', async (req, res) => {
-  try {
-    const task = await db.get('SELECT * FROM knowledge_crawler_tasks WHERE id = ?', [req.params.taskId]);
-    if (!task) {
-      return res.status(404).json({ success: false, error: 'Không tìm thấy tác vụ cào này' });
-    }
-
-    res.json({
-      success: true,
-      task: {
-        ...task,
-        error_log: JSON.parse(task.error_log_json || '[]')
-      }
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-router.post('/crawler/tasks/:taskId/stop', (req, res) => {
-  try {
-    const controller = activeCrawlerTasks.get(req.params.taskId);
-    if (controller) {
-      controller.abort();
-      activeCrawlerTasks.delete(req.params.taskId);
-      return res.json({ success: true, message: 'Đã gửi lệnh dừng tác vụ cào thành công' });
-    }
-    res.json({ success: false, message: 'Tác vụ không còn chạy hoặc không tồn tại' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

@@ -12,6 +12,7 @@
  */
 
 import { db } from '../../db.js';
+import { UnifiedMemoryCore } from './unifiedMemoryCore.js';
 
 const CONTEXT_TTL_MS = 30 * 60 * 1000; // 30 minutes active window
 const activeSessions = new Map();
@@ -124,7 +125,16 @@ export class ContextEngine {
     }
 
     const now = Date.now();
-    const existing = activeSessions.get(conversationId);
+    let existing = activeSessions.get(conversationId);
+
+    // If not in RAM, try restoring from UnifiedMemoryCore working context
+    if (!existing) {
+      const persisted = UnifiedMemoryCore.getWorkingContext(conversationId);
+      if (persisted && persisted.updatedAt) {
+        existing = persisted;
+        activeSessions.set(conversationId, existing);
+      }
+    }
 
     if (existing && (now - existing.updatedAt < CONTEXT_TTL_MS)) {
       existing.updatedAt = now;
@@ -143,6 +153,7 @@ export class ContextEngine {
     };
 
     activeSessions.set(conversationId, freshContext);
+    UnifiedMemoryCore.setWorkingContext(conversationId, freshContext);
     return freshContext;
   }
 
@@ -158,6 +169,7 @@ export class ContextEngine {
       updatedAt: Date.now()
     };
     activeSessions.set(conversationId, updated);
+    UnifiedMemoryCore.setWorkingContext(conversationId, updated);
     return updated;
   }
 

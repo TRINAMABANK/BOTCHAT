@@ -52,12 +52,12 @@ export class DomainRegistry {
     }
 
     // Legal & Compliance
-    if (/(?:pháp lý|hợp đồng|điều khoản|bảo mật thông tin|nghị định 13|an ninh mạng|dữ liệu cá nhân|sla|tranh chấp|sở hữu trí tuệ|co\/cq)/i.test(q)) {
+    if (/(?:pháp lý|pháp luật|luật việt nam|luật|bộ luật|hình sự|dân sự|hợp đồng dân sự|hợp đồng|điều khoản|đi tù|ở tù|đánh nhau|trộm cắp|tội phạm|vi phạm pháp luật|bảo mật thông tin|nghị định 13|an ninh mạng|dữ liệu cá nhân|sla|tranh chấp|sở hữu trí tuệ|co\/cq)/i.test(q)) {
       return ALL_DOMAINS.LEGAL_COMPLIANCE;
     }
 
     // Engineering & Technology
-    if (/(?:phần cứng|kiến trúc máy tính|cpu|ram|ssd|npu|vlan|ldap|active directory|chuẩn quân đội|mil-std|usb-c|gan|tdp|băng thông|chipset)/i.test(q)) {
+    if (/(?:ai hoạt động|trí tuệ nhân tạo|machine learning|deep learning|máy học|thuật toán|phần cứng|kiến trúc máy tính|cpu|ram|ssd|npu|vlan|ldap|active directory|chuẩn quân đội|mil-std|usb-c|gan|tdp|băng thông|chipset)/i.test(q)) {
       return ALL_DOMAINS.ENGINEERING_TECH;
     }
 
@@ -72,7 +72,7 @@ export class DomainRegistry {
     }
 
     // Business Management
-    if (/(?:chiến lược|chuỗi giá trị|tái cấu trúc|quản trị vận hành|kpi|okr|chuỗi cung ứng|mô hình kinh doanh)/i.test(q)) {
+    if (/(?:chiến lược|chuỗi giá trị|tái cấu trúc|quản trị vận hành|kpi|okr|chuỗi cung ứng|mô hình kinh doanh|lập kế hoạch công việc|kế hoạch công việc|lập kế hoạch|quản lý thời gian)/i.test(q)) {
       return ALL_DOMAINS.BUSINESS_MANAGEMENT;
     }
 
@@ -82,7 +82,7 @@ export class DomainRegistry {
     }
 
     // Education & Training
-    if (/(?:đào tạo|giáo dục|năng lực nhân sự|phương pháp sư phạm|giáo trình|kỹ năng)/i.test(q)) {
+    if (/(?:đào tạo|giáo dục|năng lực nhân sự|phương pháp sư phạm|giáo trình|kỹ năng|học tiếng anh|tiếng anh|phương pháp học)/i.test(q)) {
       return ALL_DOMAINS.EDUCATION_TRAINING;
     }
 
@@ -142,19 +142,41 @@ export class DomainRegistry {
         break;
 
       default:
+        let domainTitle = `Tư Vấn Chuyên Sâu Lĩnh Vực ${domainKey}`;
+        let notes = [
+          `Phân tích vấn đề "${query}" dựa trên quy chuẩn phương pháp luận khoa học hệ thống.`,
+          'Đảm bảo cân bằng giữa hiệu quả thực thi, chi phí đầu tư và quản trị rủi ro.'
+        ];
+        let nextStep = 'Tiếp tục hoàn thiện dữ liệu hoặc liên kết với kế hoạch hành động cụ thể.';
+
+        if (domainKey === ALL_DOMAINS.EDUCATION_TRAINING) {
+          domainTitle = 'Phương Pháp Luận Phát Triển Kỹ Năng & Tối Ưu Hóa Năng Lực Học Tập';
+          notes = [
+            '**Áp dụng kỹ thuật Lặp lại ngắt quãng (Spaced Repetition) & Active Recall:** Tăng cường khả năng ghi nhớ từ vựng và cấu trúc ngữ pháp vào trí nhớ dài hạn (Long-term Memory).',
+            '**Phương pháp Shadowing & Input đa giác quan:** Luyện nghe và phát âm phản xạ thông qua podcast, video người bản xứ từ 20–30 phút mỗi ngày.',
+            '**Thực hành trong ngữ cảnh thực tế (Contextual Learning):** Chuyển từ học thụ động sang viết nhật ký, tóm tắt bài đọc hoặc giao tiếp trực tiếp để tạo liên kết nơ-ron phản xạ tự nhiên.'
+          ];
+          nextStep = 'Xác định mục tiêu học tập cụ thể (Giao tiếp công việc, tài liệu chuyên ngành hay thi chứng chỉ) để thiết lập thời gian biểu rèn luyện hàng ngày.';
+        } else if (domainKey === ALL_DOMAINS.BUSINESS_MANAGEMENT) {
+          domainTitle = 'Khung Phương Pháp Lập Kế Hoạch & Quản Trị Công Việc Khoa Học';
+          notes = [
+            '**Nguyên tắc Mục tiêu SMART:** Cụ thể (Specific), Đo lường được (Measurable), Khả thi (Achievable), Liên quan (Relevant) và Có thời hạn rõ ràng (Time-bound).',
+            '**Ma trận Eisenhower:** Phân loại công việc theo 4 góc phần tư (Khẩn cấp/Quan trọng) để tập trung năng lượng vào các công việc Quan trọng nhưng không khẩn cấp (Phát triển dài hạn).',
+            '**Kỹ thuật Time-Blocking & Đánh giá định kỳ:** Phân bổ các khối thời gian tập trung sâu (Deep Work) từ 60–90 phút, đồng thời tổng kết tiến độ vào cuối mỗi ngày và cuối tuần.'
+          ];
+          nextStep = 'Thiết lập danh sách 3 ưu tiên cốt lõi (Top 3 Priorities) cho ngày làm việc tiếp theo để bắt đầu triển khai ngay.';
+        }
+
         result = {
           specialization: 'GENERAL_EXPERT_ADVISORY',
-          title: `Tư Vấn Chuyên Sâu Lĩnh Vực ${domainKey}`,
+          title: domainTitle,
           domainInfo: {
             code: domainKey,
             name: `Chuyên ngành ${domainKey}`,
             doctorPersona: 'Chuyên gia Cấp cao Đa lĩnh vực TRÍ AI ULTIMATE ROBOT'
           },
-          advisoryNotes: [
-            `Phân tích vấn đề "${query}" dựa trên quy chuẩn phương pháp luận khoa học hệ thống.`,
-            'Đảm bảo cân bằng giữa hiệu quả thực thi, chi phí đầu tư và quản trị rủi ro.'
-          ],
-          suggestedNextStep: 'Tiếp tục hoàn thiện dữ liệu hoặc liên kết với kế hoạch hành động cụ thể.'
+          advisoryNotes: notes,
+          suggestedNextStep: nextStep
         };
         break;
     }
