@@ -36,6 +36,7 @@ export async function runHumanBrainMemoryMigration(db) {
       owner_id TEXT NOT NULL DEFAULT 'owner_tri',
       tenant_id TEXT NOT NULL DEFAULT 'org_default',
       sensitivity TEXT NOT NULL DEFAULT 'INTERNAL',
+      fact_type TEXT DEFAULT 'FACT',
       expiration_at TEXT,
       reinforcement_count INTEGER DEFAULT 1,
       last_accessed_at TEXT
@@ -48,6 +49,10 @@ export async function runHumanBrainMemoryMigration(db) {
     CREATE INDEX IF NOT EXISTS idx_ai_mem_hash ON ai_memories(content_hash);
     CREATE INDEX IF NOT EXISTS idx_ai_mem_event_time ON ai_memories(event_time);
   `);
+
+  try {
+    await db.run("ALTER TABLE ai_memories ADD COLUMN fact_type TEXT DEFAULT 'FACT'");
+  } catch {}
 
   // 2. Episodic Memory (Events & Episodes)
   await db.exec(`
