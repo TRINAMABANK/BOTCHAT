@@ -51,6 +51,7 @@ import TriAnLearningCenter from './admin/TriAnLearningCenter';
 import HumanBrainMemoryCenter from './admin/HumanBrainMemoryCenter';
 import AssistantManager from './AssistantManager';
 import SystemHardeningCenter from './admin/SystemHardeningCenter';
+import BrainCommandCenter from './admin/BrainCommandCenter';
 
 export const OwnerDashboard = ({
   isOpen = false,
@@ -1005,6 +1006,18 @@ export const OwnerDashboard = ({
           >
             <ShieldCheck size={16} />
             <span>🛡️ Bảo Mật & Hệ Thống (Sức Khỏe Bộ Não)</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('brain_command_center')}
+            className={`flex items-center space-x-2 px-5 py-3 rounded-t-2xl font-bold transition-all text-xs sm:text-sm ${
+              activeTab === 'brain_command_center'
+                ? 'bg-gradient-to-r from-amber-400 via-yellow-300 to-cyan-400 text-slate-950 shadow-[0_0_20px_rgba(251,191,36,0.6)]'
+                : 'text-amber-300 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <Cpu size={16} />
+            <span>⚡ Điều Hành G9–G11 & Zalo/Hotline</span>
           </button>
         </div>
 
@@ -1979,6 +1992,11 @@ export const OwnerDashboard = ({
           {/* TAB 10: TRÍ AI SYSTEM HARDENING & OBSERVABILITY CENTER */}
           {activeTab === 'system_hardening' && (
             <SystemHardeningCenter authFetch={authFetch} />
+          )}
+
+          {/* TAB 11: TRÍ AI COMMAND CENTER (G9-G11, CONVERSION FUNNEL, ZALO OA & HOTLINE) */}
+          {activeTab === 'brain_command_center' && (
+            <BrainCommandCenter authFetch={authFetch} />
           )}
         </div>
       </div>

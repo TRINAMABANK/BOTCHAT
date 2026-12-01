@@ -1197,6 +1197,34 @@ export async function initDatabase() {
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS ai_conversion_events (
+        event_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        channel TEXT NOT NULL DEFAULT 'web',
+        conversation_id TEXT,
+        event_type TEXT NOT NULL,
+        customer_name TEXT,
+        customer_phone TEXT,
+        product_name TEXT,
+        quote_code TEXT,
+        amount INTEGER DEFAULT 0,
+        meta_json TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS omnichannel_events (
+        id TEXT PRIMARY KEY,
+        channel TEXT NOT NULL,
+        direction TEXT NOT NULL DEFAULT 'INBOUND',
+        external_user_id TEXT,
+        customer_phone TEXT,
+        message_text TEXT,
+        reply_text TEXT,
+        status TEXT DEFAULT 'PROCESSED',
+        raw_payload_json TEXT,
+        created_at TEXT NOT NULL
+      );
     `);
   } catch (err) {
     console.error('[MIGRATION ERROR] Enterprise 4-Pillar tables error:', err);

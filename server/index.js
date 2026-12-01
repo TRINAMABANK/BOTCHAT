@@ -16,6 +16,7 @@ import memoryRoutes from './routes/memoryRoutes.js';
 import secretaryRoutes from './routes/secretaryRoutes.js';
 import evolutionRoutes from './routes/evolutionRoutes.js';
 import autonomyRoutes from './routes/autonomyRoutes.js';
+import omnichannelRoutes from './routes/omnichannelRoutes.js';
 import { ReminderScheduler } from './services/secretary/reminderScheduler.js';
 import { SmartSchedulerDaemon } from './services/assistant/smartSchedulerDaemon.js';
 const SalesEngine = SalesEngineAdapter;
@@ -124,6 +125,9 @@ app.use('/api/g8', evolutionRoutes);
 
 // Mount TRÍ AI Persistent Autonomy Action & Approval APIs
 app.use('/api/autonomy', autonomyRoutes);
+
+// Mount TRÍ AI Omnichannel (Zalo OA, Hotline SIP/Callback, Conversion Funnel)
+app.use('/api/omnichannel', omnichannelRoutes);
 
 // -----------------------------------------------------------------------------
 // 1. HEALTH & SYSTEM STATUS

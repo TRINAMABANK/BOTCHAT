@@ -1,0 +1,645 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Activity,
+  Brain,
+  CheckCircle,
+  Copy,
+  Cpu,
+  FlaskConical,
+  MessageCircle,
+  PhoneCall,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  XCircle,
+  Zap
+} from 'lucide-react';
+
+export default function BrainCommandCenter({ authFetch }) {
+  const [subTab, setSubTab] = useState('g11_revenue'); // 'g11_revenue' | 'g10_autonomy' | 'council_g9' | 'omnichannel'
+  const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  // Data states
+  const [conversion, setConversion] = useState(null);
+  const [g8Evidence, setG8Evidence] = useState(null);
+  const [abResult, setAbResult] = useState(null);
+  const [founderPin, setFounderPin] = useState('');
+
+  const [agentPlans, setAgentPlans] = useState([]);
+  const [autonomyActions, setAutonomyActions] = useState([]);
+  const [goalInput, setGoalInput] = useState('Tìm máy đếm tiền MODUL cho ngân hàng, thẩm định Hội đồng và soạn báo giá gửi duyệt');
+
+  const [councilHistory, setCouncilHistory] = useState([]);
+  const [g9Traces, setG9Traces] = useState([]);
+  const [councilQuery, setCouncilQuery] = useState('Ngân hàng cần tư vấn máy đếm tiền kiểm giả cho 5 chi nhánh, xuất VAT và bảo hành chính hãng');
+  const [g9Query, setG9Query] = useState('Tại sao chọn dòng máy đếm tiền MODUL 6688MD cho ngân hàng và còn thiếu dữ liệu gì?');
+
+  const [omniConfig, setOmniConfig] = useState(null);
+  const [omniForm, setOmniForm] = useState({
+    zaloOaAppId: '',
+    zaloOaId: '',
+    zaloOaSecretKey: '',
+    zaloOaAccessToken: '',
+    hotlineNumber: '0982441446',
+    hotlineSipWebhookUrl: ''
+  });
+  const [omniEvents, setOmniEvents] = useState([]);
+  const [simChannel, setSimChannel] = useState('zalo_oa');
+  const [simMessage, setSimMessage] = useState('Chào shop, bên mình muốn tư vấn máy đếm tiền kiểm giả cho ngân hàng tầm 10 triệu');
+  const [simPhone, setSimPhone] = useState('0982441446');
+  const [simResult, setSimResult] = useState(null);
+
+  const showToast = (msg, ok = true) => {
+    setToast({ msg, ok });
+    setTimeout(() => setToast(null), 5000);
+  };
+
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const [convRes, evRes, plansRes, actRes, councilRes, g9Res, cfgRes, omniEvRes] = await Promise.all([
+        authFetch('/api/omnichannel/conversion-stats').then((r) => r.json()).catch(() => null),
+        authFetch('/api/g8/evidence?limit=10').then((r) => r.json()).catch(() => null),
+        authFetch('/api/central-brain/g10/agent/plans?limit=15').then((r) => r.json()).catch(() => null),
+        authFetch('/api/autonomy/actions?limit=25').then((r) => r.json()).catch(() => null),
+        authFetch('/api/central-brain/council/history?limit=15').then((r) => r.json()).catch(() => null),
+        authFetch('/api/central-brain/g9/traces?limit=15').then((r) => r.json()).catch(() => null),
+        authFetch('/api/omnichannel/config').then((r) => r.json()).catch(() => null),
+        authFetch('/api/omnichannel/events?limit=20').then((r) => r.json()).catch(() => null)
+      ]);
+
+      if (convRes?.success) setConversion(convRes);
+      if (evRes?.success) setG8Evidence(evRes);
+      if (plansRes?.success) setAgentPlans(plansRes.plans || []);
+      if (actRes?.success) setAutonomyActions(actRes.actions || []);
+      if (councilRes?.success) setCouncilHistory(councilRes.history || []);
+      if (g9Res?.success) setG9Traces(g9Res.traces || []);
+      if (cfgRes?.success && cfgRes.config) {
+        setOmniConfig(cfgRes.config);
+        setOmniForm({
+          zaloOaAppId: cfgRes.config.zaloOaAppId || '',
+          zaloOaId: cfgRes.config.zaloOaId || '',
+          zaloOaSecretKey: cfgRes.config.zaloOaSecretKeyMasked || '',
+          zaloOaAccessToken: cfgRes.config.zaloOaAccessTokenMasked || '',
+          hotlineNumber: cfgRes.config.hotlineNumber || '0982441446',
+          hotlineSipWebhookUrl: cfgRes.config.hotlineSipWebhookUrl || ''
+        });
+      }
+      if (omniEvRes?.success) setOmniEvents(omniEvRes.events || []);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  const handleRunAbSandbox = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/g8/sandbox/ab-test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ proposalId: `UI_PROP_${Date.now()}` })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setAbResult(data);
+        showToast(`Sandbox A/B hoàn tất: ${data.experiment?.metricsDelta?.candidatePassRatio} | Regression: ${data.regressionAudit?.legacySuitesPassed}/${data.regressionAudit?.legacySuitesTotal} PASS`);
+        await loadAll();
+      } else {
+        showToast(data.error || 'Lỗi chạy Sandbox A/B', false);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRunEvidence = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/g8/evidence/run', { method: 'POST', body: '{}' });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Đã ghi bằng chứng tiến hóa mới: BIS ${data.evidenceCycle?.assessment?.bisScore}`);
+        await loadAll();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleFounderApprove = async () => {
+    if (!founderPin.trim()) {
+      showToast('Vui lòng nhập mã PIN Sáng Lập để phê duyệt G11.', false);
+      return;
+    }
+    setLoading(true);
+    try {
+      const targetId = abResult?.experiment?.experimentId || g8Evidence?.evidenceHistory?.[0]?.evidenceId || 'G11_UPGRADE_RELEASE';
+      const res = await authFetch('/api/g8/founder/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actionType: 'EVOLUTION_RELEASE',
+          targetId,
+          pin: founderPin.trim(),
+          actorName: 'Anh Quang Nhựt Trí'
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Founder đã phê duyệt thành công bản nâng cấp ${targetId}!`);
+        setFounderPin('');
+      } else {
+        showToast(data.error || 'Sai mã PIN Founder!', false);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRunG10Agent = async () => {
+    if (!goalInput.trim()) return;
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/central-brain/g10/agent/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ goal: goalInput.trim(), requireHumanApproval: true, useLlm: true })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`G10 Agent ${data.planId}: ${data.status} (${data.progressPercent}%)`);
+        await loadAll();
+      } else {
+        showToast(data.error || 'Không chạy được G10 Agent', false);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResumeG10Plan = async (planId) => {
+    setLoading(true);
+    try {
+      const res = await authFetch(`/api/central-brain/g10/agent/${planId}/approve-and-resume`, { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Đã duyệt & hoàn thành kế hoạch ${planId} (${data.progressPercent}%)`);
+        await loadAll();
+      } else {
+        showToast(data.error || 'Lỗi duyệt kế hoạch G10', false);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAutonomyDecision = async (actionId, verb) => {
+    setLoading(true);
+    try {
+      const res = await authFetch(`/api/autonomy/actions/${actionId}/${verb}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: `Operator action: ${verb}` })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Tác vụ ${actionId} -> ${data.action?.status || verb.toUpperCase()}`);
+        await loadAll();
+      } else {
+        showToast(data.error || `Không thể ${verb} tác vụ`, false);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConveneCouncil = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/central-brain/council/convene', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: councilQuery, topic: 'Thẩm định từ Trung Tâm Điều Hành', useLlmSynthesis: true })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`Hội đồng ${data.councilId}: ${data.activeSpecialistsCount} chuyên gia (QA Verified: ${data.qaVerified ? 'OK' : 'Review'})`);
+        await loadAll();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRunG9Reflect = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/central-brain/g9/reflect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: g9Query, useLlm: true })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`G9 Trace ${data.traceId}: độ tin cậy ${Math.round((data.confidenceScore || 0) * 100)}%`);
+        await loadAll();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSaveOmniConfig = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/omnichannel/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(omniForm)
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Đã lưu cấu hình Zalo OA & Hotline thành công!');
+        await loadAll();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSimulateOmni = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/omnichannel/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: simChannel, message: simMessage, phone: simPhone, name: 'Khách Kiểm Thử' })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSimResult(data);
+        showToast(`Đã xử lý thử kênh ${simChannel === 'zalo_oa' ? 'Zalo OA' : 'Hotline'} thành công!`);
+        await loadAll();
+      } else {
+        showToast(data.error || 'Lỗi chạy thử omnichannel', false);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const liveTel = g8Evidence?.liveTelemetry || {};
+  const funnel = conversion?.funnel || {};
+  const revenue = conversion?.revenue || {};
+
+  return (
+    <div className="space-y-5 text-slate-100">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[#081736] border border-cyan-500/30 rounded-2xl p-4">
+        <div className="flex items-center space-x-3">
+          <div className="p-2.5 rounded-xl bg-gradient-to-br from-amber-400/20 to-cyan-500/20 border border-amber-400/40 text-amber-300">
+            <Zap size={22} />
+          </div>
+          <div>
+            <h3 className="font-bold text-base sm:text-lg text-white">Trung Tâm Điều Hành G9–G11, Hội Đồng & Zalo/Hotline</h3>
+            <p className="text-xs text-slate-400">Quản lý trực quan bằng 1 cú click: Doanh thu thực chiến · Duyệt Tác nhân G10 · Hội đồng & G9 · Kênh Zalo OA & Hotline</p>
+          </div>
+        </div>
+        <button
+          onClick={loadAll}
+          disabled={loading}
+          className="flex items-center space-x-2 px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 hover:bg-cyan-500/30 text-xs font-bold transition"
+        >
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+          <span>Làm mới số liệu</span>
+        </button>
+      </div>
+
+      {toast && (
+        <div className={`px-4 py-3 rounded-xl border text-xs sm:text-sm font-medium ${toast.ok ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200' : 'bg-rose-500/15 border-rose-400/40 text-rose-200'}`}>
+          {toast.msg}
+        </div>
+      )}
+
+      {/* Sub-navigation */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: 'g11_revenue', label: '📊 Doanh Thu & G11 Tiến Hóa' },
+          { id: 'g10_autonomy', label: `🤖 Duyệt G10 & Tự Hành Động (${autonomyActions.filter((a) => a.status === 'PENDING_CONFIRMATION').length})` },
+          { id: 'council_g9', label: '🏛️ Hội Đồng & G9 Siêu Nhận Thức' },
+          { id: 'omnichannel', label: '💬 Kênh Zalo OA & Hotline Thật' }
+        ].map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setSubTab(t.id)}
+            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border transition ${
+              subTab === t.id
+                ? 'bg-gradient-to-r from-amber-400 to-cyan-400 text-slate-950 border-transparent shadow-lg'
+                : 'bg-[#081736] text-slate-300 border-slate-700/80 hover:border-cyan-400/50'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: CONVERSION FUNNEL & G11 */}
+      {subTab === 'g11_revenue' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            {[
+              { label: 'Lượt tư vấn sản phẩm', val: funnel.productConsulted || 0, sub: `Tổng chat: ${funnel.chatTurns || 0}` },
+              { label: 'Khách để lại SĐT', val: funnel.phonesCaptured || 0, sub: `Tỷ lệ: ${conversion?.rates?.phoneCaptureRatePercent || 0}%` },
+              { label: 'Báo giá đã lập', val: funnel.quotationsCreated || 0, sub: `${Number(revenue.quotedPipelineVnd || 0).toLocaleString('vi-VN')} ₫` },
+              { label: 'Đơn / Báo giá đã chốt', val: funnel.quotationsConfirmed || 0, sub: `Tỷ lệ chốt: ${conversion?.rates?.quoteConversionRatePercent || 0}%` },
+              { label: 'Doanh thu xác nhận', val: `${Number(revenue.confirmedRevenueVnd || 0).toLocaleString('vi-VN')} ₫`, sub: `Zalo: ${funnel.zaloMessages || 0} · Call: ${funnel.hotlineCallbacks || 0}` }
+            ].map((card, i) => (
+              <div key={i} className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4">
+                <div className="text-[11px] text-slate-400 uppercase font-semibold">{card.label}</div>
+                <div className="text-xl font-black text-cyan-300 mt-1">{card.val}</div>
+                <div className="text-[11px] text-slate-400 mt-1">{card.sub}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="font-bold text-sm text-white">Bằng Chứng Tự Học & Thử Nghiệm G11 (100% Đo Từ DB Thật)</h4>
+                <p className="text-xs text-slate-400">
+                  Sản phẩm: {liveTel.productsCount || 0} · Ký ức: {liveTel.memoriesCount || 0} · Vector: {liveTel.vectorsCount || 0} · Knowledge Graph: {liveTel.kgEntitiesCount || 0} thực thể · Hội đồng: {liveTel.councilDeliberationsCount || 0}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button onClick={handleRunAbSandbox} disabled={loading} className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-200 hover:bg-amber-500/30 text-xs font-bold">
+                  <FlaskConical size={14} />
+                  <span>Chạy Sandbox A/B & Regression</span>
+                </button>
+                <button onClick={handleRunEvidence} disabled={loading} className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30 text-xs font-bold">
+                  <Activity size={14} />
+                  <span>Ghi Bằng Chứng Mới</span>
+                </button>
+              </div>
+            </div>
+
+            {abResult && (
+              <div className="p-3 rounded-xl bg-slate-900/70 border border-amber-400/30 text-xs space-y-1">
+                <div className="font-bold text-amber-300">
+                  Kết quả Sandbox {abResult.experiment?.experimentId}: {abResult.experiment?.passed ? 'ĐẠT CHUẨN' : 'TỪ CHỐI'} | Delta: {abResult.experiment?.metricsDelta?.accuracyDelta}, Latency: {abResult.experiment?.metricsDelta?.p95LatencyDeltaMs} | Regression: {abResult.regressionAudit?.legacySuitesPassed}/{abResult.regressionAudit?.legacySuitesTotal} PASS
+                </div>
+                <div className="text-slate-300">{abResult.nextStep}</div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
+              <input
+                type="password"
+                value={founderPin}
+                onChange={(e) => setFounderPin(e.target.value)}
+                placeholder="Nhập PIN Founder để duyệt nâng cấp G11..."
+                className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white w-64"
+              />
+              <button onClick={handleFounderApprove} disabled={loading} className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold">
+                <ShieldCheck size={14} />
+                <span>Founder Phê Duyệt Nâng Cấp</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: G10 AGENT & PERSISTENT AUTONOMY */}
+      {subTab === 'g10_autonomy' && (
+        <div className="space-y-4">
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white">Giao Nhiệm Vụ Nhiều Bước Cho G10 Autonomous Agent</h4>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                value={goalInput}
+                onChange={(e) => setGoalInput(e.target.value)}
+                className="flex-1 px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+                placeholder="Nhập mục tiêu kinh doanh..."
+              />
+              <button onClick={handleRunG10Agent} disabled={loading} className="flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950 text-xs font-bold">
+                <Play size={14} />
+                <span>Chạy G10 Agent</span>
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {agentPlans.map((p) => (
+                <div key={p.planId} className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-bold text-cyan-300 mr-2">{p.planId}</span>
+                      <span className="text-xs text-white font-semibold">{p.goal}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                        p.status === 'COMPLETED' ? 'bg-emerald-500/20 text-emerald-300' :
+                        p.status === 'AWAITING_APPROVAL' ? 'bg-amber-500/20 text-amber-300' : 'bg-slate-700 text-slate-300'
+                      }`}>
+                        {p.status} · {p.progressPercent}%
+                      </span>
+                      {p.status === 'AWAITING_APPROVAL' && (
+                        <button onClick={() => handleResumeG10Plan(p.planId)} className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold">
+                          ✅ Duyệt & Chạy Tiếp
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(p.steps || []).map((s) => (
+                      <span key={s.id} className={`px-2 py-0.5 rounded text-[10px] border ${
+                        s.status === 'COMPLETED' ? 'border-emerald-500/40 text-emerald-300 bg-emerald-500/10' :
+                        s.status === 'AWAITING_APPROVAL' ? 'border-amber-400/50 text-amber-200 bg-amber-500/10' : 'border-slate-700 text-slate-400'
+                      }`}>
+                        {s.tool} ({s.status})
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white">Hàng Đợi Phê Duyệt Tự Hành Động (SQLite Persistent Queue)</h4>
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {autonomyActions.length === 0 && <div className="text-xs text-slate-400">Chưa có hành động nào trong hàng đợi.</div>}
+              {autonomyActions.map((act) => (
+                <div key={act.actionId} className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-white">
+                      <span className="text-amber-300 mr-2">[Tier {act.tier}]</span>
+                      {act.actionType} — <span className="text-slate-400">{act.actionId}</span>
+                    </div>
+                    <div className="text-xs text-slate-300 mt-0.5">{act.description}</div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-800 text-cyan-300">{act.status}</span>
+                    {act.status === 'PENDING_CONFIRMATION' && (
+                      <>
+                        <button onClick={() => handleAutonomyDecision(act.actionId, 'approve')} className="px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 text-[11px] font-bold flex items-center gap-1">
+                          <CheckCircle size={12} /> Duyệt
+                        </button>
+                        <button onClick={() => handleAutonomyDecision(act.actionId, 'cancel')} className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[11px] font-bold flex items-center gap-1">
+                          <XCircle size={12} /> Hủy
+                        </button>
+                      </>
+                    )}
+                    {act.status === 'EXECUTED' && (
+                      <button onClick={() => handleAutonomyDecision(act.actionId, 'rollback')} className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-bold flex items-center gap-1">
+                        <RotateCcw size={12} /> Rollback
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: COUNCIL & G9 METACOGNITION */}
+      {subTab === 'council_g9' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white flex items-center gap-2"><Users size={16} className="text-cyan-400" /> Hội Đồng Chuyên Gia AI (Kiểm Chứng QA)</h4>
+            <div className="flex gap-2">
+              <input value={councilQuery} onChange={(e) => setCouncilQuery(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white" />
+              <button onClick={handleConveneCouncil} disabled={loading} className="px-3.5 py-2 rounded-xl bg-cyan-500 text-slate-950 text-xs font-bold">Triệu tập</button>
+            </div>
+            <div className="space-y-2 max-h-80 overflow-y-auto">
+              {councilHistory.map((c) => (
+                <div key={c.councilId} className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 text-xs space-y-1">
+                  <div className="flex justify-between font-bold">
+                    <span className="text-cyan-300">{c.councilId}</span>
+                    <span className={c.qaVerified ? 'text-emerald-400' : 'text-amber-300'}>{c.qaVerified ? 'QA VERIFIED' : 'REVIEW'}</span>
+                  </div>
+                  <div className="text-slate-300">{c.queryText}</div>
+                  <div className="text-slate-400 text-[11px]">{c.llmSynthesis}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white flex items-center gap-2"><Brain size={16} className="text-amber-300" /> G9 Siêu Nhận Thức (Tự Soi Lỗi & Chiến Lược)</h4>
+            <div className="flex gap-2">
+              <input value={g9Query} onChange={(e) => setG9Query(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white" />
+              <button onClick={handleRunG9Reflect} disabled={loading} className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold">Phản biện G9</button>
+            </div>
+            <div className="space-y-2 max-h-80 overflow-y-auto">
+              {g9Traces.map((t) => (
+                <div key={t.traceId} className="p-3 rounded-xl bg-slate-900/70 border border-slate-800 text-xs space-y-1">
+                  <div className="flex justify-between font-bold">
+                    <span className="text-amber-300">{t.traceId}</span>
+                    <span className="text-emerald-300">Tin cậy: {Math.round((t.confidenceScore || 0) * 100)}%</span>
+                  </div>
+                  <div className="text-white font-medium">{t.queryText}</div>
+                  <div className="text-cyan-200 text-[11px]">Chiến lược: {t.selectedStrategy}</div>
+                  <div className="text-slate-400 text-[11px]">Lý do: {t.reasoningWhy}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: ZALO OA & HOTLINE */}
+      {subTab === 'omnichannel' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white flex items-center gap-2"><MessageCircle size={16} className="text-cyan-400" /> Cấu Hình Zalo OA & Tổng Đài Hotline</h4>
+            {omniConfig?.webhookUrls && (
+              <div className="p-3 rounded-xl bg-slate-900/80 border border-cyan-500/30 text-[11px] space-y-1.5">
+                <div className="text-cyan-300 font-bold">Webhook URLs sẵn sàng để dán vào Zalo Developers / Tổng đài SIP:</div>
+                <div className="flex items-center justify-between gap-2 text-slate-300">
+                  <span className="truncate">Zalo OA: {omniConfig.webhookUrls.zaloWebhook}</span>
+                  <button onClick={() => { navigator.clipboard?.writeText(omniConfig.webhookUrls.zaloWebhook); showToast('Đã copy Zalo Webhook URL'); }} className="text-cyan-400 hover:underline flex items-center gap-1"><Copy size={12} /> Copy</button>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-slate-300">
+                  <span className="truncate">Hotline SIP: {omniConfig.webhookUrls.hotlineWebhook}</span>
+                  <button onClick={() => { navigator.clipboard?.writeText(omniConfig.webhookUrls.hotlineWebhook); showToast('Đã copy Hotline Webhook URL'); }} className="text-cyan-400 hover:underline flex items-center gap-1"><Copy size={12} /> Copy</button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div>
+                <label className="text-slate-400 block mb-1">Zalo App ID</label>
+                <input value={omniForm.zaloOaAppId} onChange={(e) => setOmniForm({ ...omniForm, zaloOaAppId: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Zalo OA ID</label>
+                <input value={omniForm.zaloOaId} onChange={(e) => setOmniForm({ ...omniForm, zaloOaId: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Zalo OA Secret Key</label>
+                <input type="password" value={omniForm.zaloOaSecretKey} onChange={(e) => setOmniForm({ ...omniForm, zaloOaSecretKey: e.target.value })} placeholder="Dán Secret Key..." className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Zalo OA Access Token</label>
+                <input type="password" value={omniForm.zaloOaAccessToken} onChange={(e) => setOmniForm({ ...omniForm, zaloOaAccessToken: e.target.value })} placeholder="Dán Access Token..." className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">Số Hotline tiếp nhận</label>
+                <input value={omniForm.hotlineNumber} onChange={(e) => setOmniForm({ ...omniForm, hotlineNumber: e.target.value })} className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-1">SIP / Callbot Webhook URL</label>
+                <input value={omniForm.hotlineSipWebhookUrl} onChange={(e) => setOmniForm({ ...omniForm, hotlineSipWebhookUrl: e.target.value })} placeholder="https://..." className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              </div>
+            </div>
+            <button onClick={handleSaveOmniConfig} disabled={loading} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2">
+              <Save size={14} /> Lưu Cấu Hình Kênh Zalo OA & Hotline
+            </button>
+          </div>
+
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white flex items-center gap-2"><PhoneCall size={16} className="text-emerald-400" /> Test Thử Luồng Zalo OA / Cuộc Gọi Hotline</h4>
+            <div className="flex gap-2 text-xs">
+              <select value={simChannel} onChange={(e) => setSimChannel(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white">
+                <option value="zalo_oa">Tin nhắn Zalo OA</option>
+                <option value="hotline">Cuộc gọi Hotline</option>
+              </select>
+              {simChannel === 'hotline' && (
+                <input value={simPhone} onChange={(e) => setSimPhone(e.target.value)} placeholder="SĐT khách..." className="w-36 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              )}
+              <input value={simMessage} onChange={(e) => setSimMessage(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-white" />
+              <button onClick={handleSimulateOmni} disabled={loading} className="px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold">Gửi thử</button>
+            </div>
+            {simResult && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-100">
+                <div className="font-bold mb-1">Phản hồi từ TRÍ AI ({simResult.conversationId}):</div>
+                <div className="whitespace-pre-line">{simResult.replyText || simResult.aiVoiceScript}</div>
+              </div>
+            )}
+            <div className="space-y-1.5 max-h-56 overflow-y-auto">
+              {omniEvents.map((ev) => (
+                <div key={ev.id} className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-[11px]">
+                  <div className="flex justify-between font-bold text-cyan-300">
+                    <span>[{ev.channel}] {ev.external_user_id}</span>
+                    <span className="text-slate-400">{ev.status}</span>
+                  </div>
+                  <div className="text-white mt-0.5">Khách: {ev.message_text}</div>
+                  {ev.reply_text && <div className="text-slate-400 truncate">AI: {ev.reply_text}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

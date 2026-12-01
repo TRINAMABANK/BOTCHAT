@@ -14,6 +14,7 @@
 
 import { randomUUID } from 'crypto';
 import { db } from '../../db.js';
+import ConversionAnalyticsService from '../conversionAnalyticsService.js';
 
 export const AUTONOMY_TIERS = {
   TIER_0: {
@@ -351,6 +352,17 @@ export class AutonomyApprovalEngine {
           ).catch(() => {});
           executionResult.dbChanges.push({ table: 'quotations', quoteCode, newStatus: 'CONFIRMED' });
         }
+        await ConversionAnalyticsService.recordEvent({
+          orgId: action.orgId || 'org_default',
+          channel: action.sessionId?.startsWith('zalo_') ? 'zalo' : (action.sessionId?.startsWith('hotline_') ? 'hotline' : 'web'),
+          conversationId: action.sessionId,
+          eventType: 'QUOTATION_CONFIRMED',
+          customerName: payload.customerName || null,
+          customerPhone: payload.customerPhone || null,
+          productName: payload.productName || null,
+          quoteCode: quoteCode || null,
+          amount: Number(payload.totalAmount || payload.finalAmount || 0)
+        });
       } else if (actType === 'SCHEDULE_REMINDER' || actType === 'CREATE_TASK') {
         const remId = `rem_${randomUUID().slice(0, 8)}`;
         await db.run(

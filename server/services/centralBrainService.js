@@ -57,6 +57,7 @@ import { AutonomousCognitiveDaemon } from './intelligence/autonomousCognitiveDae
 import { DigitalCoFounderCouncil } from './intelligence/digitalCoFounderCouncil.js';
 import ExpertCouncilManager from './intelligence/expertCouncilManager.js';
 import { MarketRadarEngine } from './intelligence/marketRadarEngine.js';
+import ConversionAnalyticsService from './conversionAnalyticsService.js';
 import { HardwareVisionIntuition } from './intelligence/hardwareVisionIntuition.js';
 import { AutoGeneticHealingEngine } from './intelligence/autoGeneticHealingEngine.js';
 import { AutonomousMicroTreasuryEngine } from './intelligence/autonomousMicroTreasuryEngine.js';
@@ -547,6 +548,31 @@ export class CentralBrainService {
       } catch {
         // Non-blocking meta-cognition trace hook
       }
+
+      // Record real conversion funnel signals (CHAT_TURN, PRODUCT_CONSULTED, PHONE_CAPTURED)
+      try {
+        const channel = String(params?.conversationId || '').startsWith('zalo_')
+          ? 'zalo'
+          : (String(params?.conversationId || '').startsWith('hotline_') ? 'hotline' : 'web');
+        ConversionAnalyticsService.recordEvent({
+          orgId: params?.orgId || 'org_default',
+          channel,
+          conversationId: params?.conversationId,
+          eventType: res.recommendedProduct ? 'PRODUCT_CONSULTED' : 'CHAT_TURN',
+          productName: res.recommendedProduct?.name || null
+        }).catch(() => {});
+        if (res.leadCreated || res.leadCaptured) {
+          ConversionAnalyticsService.recordEvent({
+            orgId: params?.orgId || 'org_default',
+            channel,
+            conversationId: params?.conversationId,
+            eventType: 'PHONE_CAPTURED',
+            customerName: res.leadCreated?.customer_name || params?.customerInfo?.name || null,
+            customerPhone: res.leadCreated?.phone || params?.customerInfo?.phone || null,
+            productName: res.recommendedProduct?.name || null
+          }).catch(() => {});
+        }
+      } catch {}
     }
 
     return res;

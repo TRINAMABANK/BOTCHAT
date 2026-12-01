@@ -6,6 +6,7 @@
  */
 
 import db from '../../db.js';
+import ConversionAnalyticsService from '../conversionAnalyticsService.js';
 
 export class ContinuousOptimizer {
   /**
@@ -138,11 +139,13 @@ export class ContinuousOptimizer {
   static async computeDailyTelemetry() {
     await this.recordDailySnapshot();
     const drift = await this.checkDrift();
+    const conversionFunnel = await ConversionAnalyticsService.getFunnelStats({ days: 30 }).catch(() => null);
     return {
       status: drift.hasDrift ? 'DRIFT_DETECTED' : 'HEALTHY_OPTIMAL',
       accuracyDrift: drift.metrics ? parseFloat(drift.metrics.accuracyDelta) || 0.0 : 0.0,
       latencyDrift: drift.metrics ? parseFloat(drift.metrics.latencyDriftPercent) || 0.0 : 0.0,
       metrics: drift.metrics || {},
+      conversionFunnel,
       timestamp: new Date().toISOString()
     };
   }
