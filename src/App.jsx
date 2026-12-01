@@ -208,9 +208,11 @@ export const App = () => {
   // Fetch Stats (Only for logged-in Admin)
   const fetchStats = async () => {
     try {
-      const token = sessionStorage.getItem('triai_admin_token');
+      const token = sessionStorage.getItem('triai_admin_token') || localStorage.getItem('triai_admin_token') || localStorage.getItem('ownerToken') || '';
       if (!token) return;
-      const res = await fetch('/api/crm/stats');
+      const res = await fetch('/api/crm/stats', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
       const data = await res.json();
       if (data.success && data.stats) {
         setUnreadLeadsCount(data.stats.newLeads || 0);

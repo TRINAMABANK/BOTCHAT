@@ -6,7 +6,10 @@ import './index.css';
 // Global fetch interceptor to transparently attach Admin Token for authenticated API calls
 const originalFetch = window.fetch;
 window.fetch = async function(input, init = {}) {
-  const token = sessionStorage.getItem('triai_admin_token');
+  const token = sessionStorage.getItem('triai_admin_token') ||
+                localStorage.getItem('triai_admin_token') ||
+                localStorage.getItem('ownerToken') ||
+                localStorage.getItem('token');
   if (token) {
     if (typeof input === 'string' && input.startsWith('/api/')) {
       init = init || {};

@@ -54,9 +54,14 @@ export const AdminLoginModal = ({ isOpen = false, onClose, onSuccess }) => {
         throw new Error(data.error || 'Tên đăng nhập hoặc mật khẩu không chính xác.');
       }
 
-      // Save token into sessionStorage
-      sessionStorage.setItem('triai_admin_token', data.token || 'admin_logged_in');
-      sessionStorage.setItem('triai_admin_user', data.user?.username || 'Admin');
+      // Save token into both sessionStorage and localStorage for bulletproof authorization persistence
+      const token = data.token || 'admin_logged_in';
+      const username = data.user?.username || 'Admin';
+      sessionStorage.setItem('triai_admin_token', token);
+      sessionStorage.setItem('triai_admin_user', username);
+      localStorage.setItem('triai_admin_token', token);
+      localStorage.setItem('ownerToken', token);
+      localStorage.setItem('token', token);
 
       if (onSuccess) onSuccess();
       if (onClose) onClose();

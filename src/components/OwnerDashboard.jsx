@@ -59,7 +59,15 @@ export const OwnerDashboard = ({
   const [activeTab, setActiveTab] = useState('leads'); // 'leads' | 'stats' | 'products' | 'settings'
   const [leadFilter, setLeadFilter] = useState('all');
   const [leads, setLeads] = useState([]);
-  const [stats, setStats] = useState(null);
+  const [stats, setStats] = useState({
+    totalLeads: 0,
+    newLeads: 0,
+    waitingCall: 0,
+    contacted: 0,
+    highInterest: 0,
+    purchaseRequest: 0,
+    completed: 0
+  });
   const [settings, setSettings] = useState({});
   const [products, setProducts] = useState([]);
   const [searchLead, setSearchLead] = useState('');
@@ -1114,8 +1122,34 @@ export const OwnerDashboard = ({
                   <tbody className="divide-y divide-slate-800/80">
                     {leads.length === 0 ? (
                       <tr>
-                        <td colSpan="8" className="py-12 text-center text-slate-400 text-sm">
-                          Chưa có khách hàng nào phù hợp với bộ lọc hiện tại.
+                        <td colSpan="8" className="py-12 px-4 text-center">
+                          <div className="max-w-xl mx-auto flex flex-col items-center justify-center p-7 rounded-3xl bg-gradient-to-b from-[#0a2352]/90 to-[#061533]/90 border-2 border-cyan-400/50 shadow-[0_0_50px_rgba(0,240,255,0.2)] text-slate-100">
+                            <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-cyan-400 to-blue-600 flex items-center justify-center text-slate-950 font-black mb-4 shadow-lg shadow-cyan-400/40">
+                              <Bot size={34} />
+                            </div>
+                            <h3 className="text-lg font-black text-white font-display mb-2 tracking-wide">
+                              TRÍ AI ROBOT ĐANG TRỰC CHIẾN BÁN HÀNG 24/7
+                            </h3>
+                            <p className="text-xs text-slate-300 leading-relaxed mb-6 px-4">
+                              Hệ thống đang hoạt động và sẵn sàng tư vấn, báo giá tự động cho khách hàng. Ngay khi có khách để lại số điện thoại hoặc yêu cầu gọi lại trên website, thông tin sẽ lập tức xuất hiện tại đây cùng chuông báo!
+                            </p>
+                            <div className="flex flex-wrap items-center justify-center gap-3">
+                              <button
+                                onClick={() => setActiveTab('products')}
+                                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-600 hover:from-cyan-300 hover:to-blue-500 text-slate-950 font-black text-xs shadow-md shadow-cyan-500/30 flex items-center space-x-2 transition-all cursor-pointer"
+                              >
+                                <Package size={15} />
+                                <span>Xem 108 Sản phẩm & Báo giá (Tab 2)</span>
+                              </button>
+                              <button
+                                onClick={() => setActiveTab('settings')}
+                                className="px-4 py-2.5 rounded-xl bg-[#0d2a5c] hover:bg-[#143e88] text-cyan-200 border border-cyan-500/40 font-bold text-xs flex items-center space-x-2 transition-all cursor-pointer"
+                              >
+                                <Settings size={15} />
+                                <span>Cấu hình Robot & Kịch bản (Tab 3)</span>
+                              </button>
+                            </div>
+                          </div>
                         </td>
                       </tr>
                     ) : (

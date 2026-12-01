@@ -74,6 +74,18 @@ if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
 app.use('/uploads', express.static(uploadsDir));
+// Branded fallback placeholder for missing product images (prevents broken 404 icons)
+app.use('/uploads', (req, res) => {
+  res.setHeader('Content-Type', 'image/svg+xml');
+  res.send(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
+    <rect width="100%" height="100%" fill="#071739"/>
+    <rect x="4" y="4" width="292" height="292" rx="16" fill="#0b2252" stroke="#00f0ff" stroke-width="2" stroke-opacity="0.4"/>
+    <circle cx="150" cy="130" r="45" fill="#00f0ff" fill-opacity="0.12" stroke="#00f0ff" stroke-width="2"/>
+    <path d="M135 130h30M150 115v30" stroke="#00f0ff" stroke-width="3" stroke-linecap="round"/>
+    <text x="150" y="205" fill="#00f0ff" font-family="system-ui, sans-serif" font-size="14" font-weight="bold" text-anchor="middle">TRÍ AI HARDWARE</text>
+    <text x="150" y="228" fill="#94a3b8" font-family="system-ui, sans-serif" font-size="11" text-anchor="middle">Thiết bị chính hãng Anh Trí</text>
+  </svg>`);
+});
 
 // Mount TRÍ AI Ultimate Robot Knowledge Center APIs
 app.use('/api/knowledge', knowledgeRoutes);
