@@ -449,6 +449,56 @@ const STOP_WORDS = new Set([
 ]);
 
 /**
+ * Strip self-introduction, workplace, budget shift, intent prefixes, and trailing budget/polite
+ * fillers so target product / category extraction never echoes full conversational sentences.
+ */
+function cleanTargetProductPhrase(rawText) {
+  if (!rawText || typeof rawText !== 'string') return '';
+  let s = rawText.trim();
+  let prev = '';
+  while (prev !== s) {
+    prev = s;
+    s = s.replace(/^(?:dạ|vâng|ạ|alo|chào|hi|hello|thôi)\s+/i, '');
+    s = s.replace(/^(?:(?:tôi|mình|em|anh|chị)\s+)?(?:tên\s+(?:là\s+)?|là\s+)[A-Za-zÀ-ỹ0-9_-]{1,20}(?:\s*,\s*|\s+)(?=(?:làm|đang|công\s+tác|cần|muốn|tìm|hỏi|tư\s+vấn|mua|chọn|báo\s+giá|xem|có)\b)/i, '');
+    s = s.replace(/^(?:đang\s+)?(?:làm(?:\s+việc)?|công\s+tác)\s+(?:ở|tại|cho|bên)\s+[^,.!?]{2,30}?(?:\s*,\s*|\s+(?=(?:cần|muốn|tìm|hỏi|tư\s+vấn|mua|chọn|báo\s+giá|xem|có)\b))/i, '');
+    s = s.replace(/^(?:tôi|mình|em|anh|chị|bác|chú|cô)?\s*(?:đổi\s+sang|nâng\s+ngân\s+sách(?:\s+lên)?|tăng\s+ngân\s+sách(?:\s+lên)?|chốt\s+tầm)\s+(?:(?:tầm|khoảng|dưới|lên|trên)\s+)?\d+(?:[.,]\d+)?\s*(?:triệu|tr|củ|k|nghìn)?\s*/i, '');
+    s = s.replace(/^(?:sản phẩm|mẫu sản phẩm|dòng sản phẩm|mặt hàng)\s+/i, '');
+    s = s.replace(/^(?:anh|chị|tôi|mình|em|bạn|shop|ad|bác|chú|cô)\s+/i, '');
+    s = s.replace(/^(?:đang\s+hỏi\s+về|đang\s+hỏi|đang\s+nói\s+về|đang\s+nói|đang\s+tìm\s+hiểu|đang\s+tìm|đang\s+cần|đang\s+xem)\s+/i, '');
+    s = s.replace(/^(?:cần\s+tư\s+vấn|muốn\s+tư\s+vấn|tư\s+vấn(?:\s+cho\s+(?:tôi|mình|anh|chị|em))?|chọn\s+dòng|chọn\s+loại|chọn\s+mẫu|tìm\s+dòng|tìm\s+loại)\s+/i, '');
+    s = s.replace(/^(?:cần\s+tìm\s+mua|muốn\s+tìm\s+mua|cần\s+mua|muốn\s+mua|đang\s+tìm|cần\s+tìm|tìm\s+mua|mua\s+giúp|mua\s+hộ|mua)\s+/i, '');
+    s = s.replace(/^(?:bán\s+cho\s+(?:tôi|mình|anh|em|chị|bác|chú|cô)?|bán\s+hộ|bán)\s+/i, '');
+    s = s.replace(/^(?:cho\s+(?:tôi|mình|anh|em|chị|bác|chú|cô)?\s*(?:xem|coi)|cho\s+xem|cho\s+coi|xem)\s*/i, '');
+    s = s.replace(/^(?:bên\s+(?:bạn|em|shop|mình)\s+có\s+bán|bên\s+(?:bạn|em|shop|mình)\s+có|có\s+bán|có\s+sản\s+phẩm|có\s+mẫu|có)\s+/i, '');
+    s = s.replace(/^(?:báo\s+giá\s+(?:cho\s+tôi|cho\s+anh|cho\s+chị|cho\s+em)?)\s+/i, '');
+    s = s.replace(/^(?:cái|chiếc|mẫu|loại|dòng|con|bộ)\s+/i, '');
+  }
+  s = s.replace(/\s+(?:tầm\s+giá|tầm|khoảng|dưới|trên|với\s+ngân\s+sách|ngân\s+sách)\s*(?:tầm|khoảng)?\s*\d+(?:[.,]\d+)?\s*(?:triệu|tr|củ|k|nghìn)?[?!.,;]*$/i, '');
+  s = s.replace(/\s+(?:bảo\s+hành\s+bao\s+lâu|có\s+bảo\s+hành\s+không|bảo\s+hành\s+mấy\s+năm|bảo\s+hành\s+mấy\s+tháng|bảo\s+hành\s+như\s+thế\s+nào|bảo\s+hành|đổi\s+trả|giao\s+hàng|phí\s+ship|vận\s+chuyển)[?!.,;]*$/i, '');
+  s = s.replace(/\s+(?:vậy\s+shop|vậy\s+ad|vậy\s+em|vậy\s+bạn|hả\s+shop|hả\s+em|shop\s+ơi|em\s+ơi)[?!.,;]*$/i, '');
+  s = s.replace(/\s+(?:thì\s+có\s+không|thi\s+co\s+khong|thì\s+có|thi\s+co|có\s+không|co\s+khong|giá\s+bao\s+nhiêu|nhiêu\s+tiền|bao\s+nhiêu\s+tiền|bao\s+nhiêu|hết\s+bao\s+nhiêu|không\s+ạ|không|hông|ko|k|vậy|thế|nhỉ|nè|nhé|nha|ạ|ơi|mà|ma|đấy|day|đó|do|hả|ha)[?!.,;]*$/i, '');
+  s = s.replace(/[?!.,;]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+/**
+ * Determine if a query is a consultative category/budget/feature request rather than an out-of-stock brand/SKU ask.
+ */
+function isConsultativeBudgetOrCategoryQuery(normMsg, phrase = '') {
+  if (!normMsg) return false;
+  const externalBrands = ['xinda', 'xiudun', 'oudis', 'balion', 'masu', 'silicon', 'henry', 'glory', ...FOREIGN_BRANDS];
+  const combinedNorm = `${normMsg} ${removeVietnameseTones(phrase || '').toLowerCase()}`;
+  const hasExternalBrand = externalBrands.some((b) => new RegExp(`(^|\\s)${b}(\\s|$)`).test(combinedNorm));
+  const hasForeignType = FOREIGN_TYPES.some((t) => new RegExp(`(^|\\s)${t}(\\s|$)`).test(combinedNorm));
+  const hasModelCode = /\b(?:[a-z]{1,4}[-_]?\d{2,}[a-z0-9]*|\d{3,}[a-z]{1,3})\b/i.test(combinedNorm);
+  if (hasExternalBrand || hasForeignType || hasModelCode) return false;
+
+  const hasBudget = Boolean(extractBudget(normMsg));
+  const isAdvisory = /(?:tu\s+van|chon\s+dong|chon\s+loai|chon\s+mau|kiem\s+gia|cao\s+cap|phu\s+hop|ngan\s+sach|goi\s+y|de\s+xuat|nao\s+tot)\b/i.test(normMsg);
+  return hasBudget || isAdvisory;
+}
+
+/**
  * Extract core product target phrase from natural customer requests by stripping
  * conversational prefixes, intent verbs, customer addressing, classifiers and question particles.
  */
@@ -472,26 +522,7 @@ function extractCoreProductQuery(rawMsg) {
   if (nonSalesDomain.test(cleanLower) || nonSalesDomain.test(unaccented)) {
     return '';
   }
-  let s = rawMsg.trim();
-  let prev = '';
-  while (prev !== s) {
-    prev = s;
-    s = s.replace(/^(?:dạ|vâng|ạ|alo|chào|hi|hello)\s+/i, '');
-    s = s.replace(/^(?:sản phẩm|mẫu sản phẩm|dòng sản phẩm|mặt hàng)\s+/i, '');
-    s = s.replace(/^(?:anh|chị|tôi|mình|em|bạn|shop|ad|bác|chú|cô)\s+/i, '');
-    s = s.replace(/^(?:đang\s+hỏi\s+về|đang\s+hỏi|đang\s+nói\s+về|đang\s+nói|đang\s+tìm\s+hiểu|đang\s+tìm|đang\s+cần|đang\s+xem)\s+/i, '');
-    s = s.replace(/^(?:cần\s+tìm\s+mua|muốn\s+tìm\s+mua|cần\s+mua|muốn\s+mua|đang\s+tìm|cần\s+tìm|tìm\s+mua|mua\s+giúp|mua\s+hộ|mua)\s+/i, '');
-    s = s.replace(/^(?:bán\s+cho\s+(?:tôi|mình|anh|em|chị|bác|chú|cô)?|bán\s+hộ|bán)\s+/i, '');
-    s = s.replace(/^(?:cho\s+(?:tôi|mình|anh|em|chị|bác|chú|cô)?\s*(?:xem|coi)|cho\s+xem|cho\s+coi|xem)\s*/i, '');
-    s = s.replace(/^(?:bên\s+(?:bạn|em|shop|mình)\s+có\s+bán|bên\s+(?:bạn|em|shop|mình)\s+có|có\s+bán|có\s+sản\s+phẩm|có\s+mẫu|có)\s+/i, '');
-    s = s.replace(/^(?:báo\s+giá\s+(?:cho\s+tôi|cho\s+anh|cho\s+chị|cho\s+em)?|tư\s+vấn\s+(?:cho\s+tôi|cho\s+anh|cho\s+chị|cho\s+em)?)\s+/i, '');
-    s = s.replace(/^(?:cái|chiếc|mẫu|loại|dòng|con|bộ)\s+/i, '');
-  }
-  s = s.replace(/\s+(?:bảo\s+hành\s+bao\s+lâu|có\s+bảo\s+hành\s+không|bảo\s+hành\s+mấy\s+năm|bảo\s+hành\s+mấy\s+tháng|bảo\s+hành\s+như\s+thế\s+nào|bảo\s+hành|đổi\s+trả|giao\s+hàng|phí\s+ship|vận\s+chuyển)[?!.,;]*$/i, '');
-  s = s.replace(/\s+(?:vậy\s+shop|vậy\s+ad|vậy\s+em|vậy\s+bạn|hả\s+shop|hả\s+em|shop\s+ơi|em\s+ơi)[?!.,;]*$/i, '');
-  s = s.replace(/\s+(?:thì\s+có\s+không|thi\s+co\s+khong|thì\s+có|thi\s+co|có\s+không|co\s+khong|giá\s+bao\s+nhiêu|nhiêu\s+tiền|bao\s+nhiêu\s+tiền|bao\s+nhiêu|hết\s+bao\s+nhiêu|không\s+ạ|không|hông|ko|k|vậy|thế|nhỉ|nè|nhé|nha|ạ|ơi|mà|ma|đấy|day|đó|do|hả|ha)[?!.,;]*$/i, '');
-  s = s.replace(/[?!.,;]+/g, '').trim();
-  return s;
+  return cleanTargetProductPhrase(rawMsg);
 }
 
 const CATALOG_OVERVIEW_KEYWORDS = [
@@ -1286,13 +1317,15 @@ export function evaluateProductMatch(message, normMessage, allProducts, contextF
     });
 
     if (!hasActualMatch) {
+      const detectedField = findMatchingField(normMessage, allProducts);
+      const cleanedTarget = cleanTargetProductPhrase(coreQuery || message.trim());
       return {
         tier: 3,
         similarity: 0,
         topProduct: null,
         rankedProducts: [],
-        matchedField: null,
-        missingProductQuery: formatMissingProductName(coreQuery || message.trim(), contextField)
+        matchedField: detectedField,
+        missingProductQuery: formatMissingProductName(cleanedTarget || coreQuery || message.trim(), contextField || detectedField)
       };
     }
   }
@@ -1609,7 +1642,8 @@ function cleanInquiredProductName(str) {
  */
 function formatMissingProductName(rawName, contextField) {
   if (!rawName) return 'sản phẩm này';
-  let s = cleanInquiredProductName(rawName).replace(/<[^>]*>?/gm, '').trim();
+  const baseCleaned = cleanTargetProductPhrase(rawName) || rawName;
+  let s = cleanInquiredProductName(baseCleaned).replace(/<[^>]*>?/gm, '').trim();
   s = s
     .replace(/^(?:anh|chị|chi|em|tôi|toi|mình|minh|bạn|ban|shop)?\s*(?:có\s+bán|co\s+ban|bán\s+cho|ban\s+cho|bán|ban|muốn\s+mua|muon\s+mua|cần\s+mua|can\s+mua|hỏi\s+mua|hoi\s+mua|mua|cần|can|muốn|muon|tìm|tim|hỏi\s+về|hoi\s+ve|hỏi|hoi|xem|lấy|lay)\s+/i, '')
     .replace(/\s+(?:có\s+hàng\s+không|co\s+hang\s+khong|có\s+hàng|co\s+hang|thì\s+có\s+không|thi\s+co\s+khong|thì\s+có|thi\s+co|có\s+không|co\s+khong|có\s+chưa|co\s+chua|có\s+bán\s+không|co\s+ban\s+khong|không|khong|có|co|ạ|a|nhé|nhe|hả|ha)\b.*$/i, '')
@@ -1815,19 +1849,20 @@ function detectMissingProductInquiry(message, normMessage, matchedProducts, matc
     'loc nuoc', 'hut bui', 'quat', 'robot hut bui', 'may chieu', 'tu quan ao',
     'ban ghe', 'ban lam viec', 'ban giam doc', 'ban hop', 'ban van phong', 'ghe'
   ];
+  const cleanedPhrase = cleanTargetProductPhrase(coreQuery || message.trim());
+  if (isConsultativeBudgetOrCategoryQuery(normMessage, cleanedPhrase)) {
+    return null;
+  }
   if (productDeviceKeywords.some((k) => clean.includes(k))) {
-    let targetPhrase = (coreQuery || message.trim())
-      .replace(/^.*?\b(?:cần\s+tư\s+vấn|muốn\s+tư\s+vấn|tư\s+vấn|tìm\s+hiểu|hỏi\s+về|chọn\s+dòng|chọn\s+loại)\s+/i, '')
-      .replace(/\s+(?:tầm|khoảng|dưới|trên|ngân\s+sách|cao\s+cấp).*$/i, '')
-      .trim();
-    return formatMissingProductName(targetPhrase || coreQuery || message.trim(), contextField);
+    return formatMissingProductName(cleanedPhrase || coreQuery || message.trim(), contextField);
   }
 
   if (coreQuery && typeof coreQuery === 'string' && coreQuery.trim().length >= 2) {
-    const normCore = removeVietnameseTones(coreQuery).toLowerCase();
+    const candidate = cleanedPhrase || coreQuery.trim();
+    const normCore = removeVietnameseTones(candidate).toLowerCase();
     const ignored = ['gi', 'nhung gi', 'san pham gi', 'mat hang gi', 'the', 'khong', 'chut', 'thoi gian'];
-    if (!ignored.includes(normCore)) {
-      return formatMissingProductName(coreQuery, contextField);
+    if (!ignored.includes(normCore) && !isConsultativeBudgetOrCategoryQuery(normMessage, candidate)) {
+      return formatMissingProductName(candidate, contextField);
     }
   }
 
@@ -2742,34 +2777,58 @@ CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - TÌNH HUỐNG 1 (Độ kh
 `;
         } else if (productMatch.tier === 2 && productMatch.topProduct) {
           const top = productMatch.topProduct;
-          const missingName = productMatch.missingProductQuery || (coreQuery ? formatMissingProductName(coreQuery, conversationContextField) : null);
-          dynamicMatchDirective = `
+          const isConsultative = isConsultativeBudgetOrCategoryQuery(normMessage, coreQuery);
+          const missingName = productMatch.missingProductQuery || (!isConsultative && coreQuery ? formatMissingProductName(coreQuery, conversationContextField) : null);
+          if (missingName && missingName !== top.name) {
+            dynamicMatchDirective = `
 CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - TÌNH HUỐNG 2 (Độ khớp ${productMatch.similarity}% từ 80% đến dưới 90%):
-- Khách đang hỏi sản phẩm: "${missingName || 'sản phẩm khách hỏi'}" (sản phẩm này hiện CHƯA TÌM THẤY trong dữ liệu của shop).
+- Khách đang hỏi sản phẩm: "${missingName}" (sản phẩm này hiện CHƯA TÌM THẤY trong dữ liệu của shop).
 - Sản phẩm tương tự / liên quan có sẵn trong kho: "${top.name}" (Giá niêm yết: ${formatPrice(top)}).
-- BẮT BUỘC TRẢ LỜI THEO ĐÚNG 3 BƯỚC TUẦN TỰ (TUYỆT ĐỐI KHÔNG ĐẢO THỨ TỰ):
-  1. BƯỚC 1 - NÓI RÕ SẢN PHẨM NÀY CHƯA TÌM THẤY TRONG DỮ LIỆU CỦA SHOP:
-     "Dạ, hiện tại sản phẩm **${missingName || 'mẫu bạn đang hỏi'}** chưa tìm thấy trong dữ liệu của shop ạ."
-  2. BƯỚC 2 - XIN SỐ ĐIỆN THOẠI ĐỂ NHÂN VIÊN GỌI LẠI HỖ TRỢ / KIỂM TRA KHO:
-     "Bạn vui lòng để lại **Số điện thoại** để nhân viên bên em liên hệ lại hỗ trợ kiểm tra nguồn hàng kho và báo giá sớm nhất nhé ạ."
-  3. BƯỚC 3 - ĐỒNG THỜI MỚI GIỚI THIỆU QUA SẢN PHẨM TƯƠNG TỰ HAY LIÊN QUAN:
-     "Đồng thời, hiện tại bên em đang có sản phẩm tương tự / liên quan có thể phù hợp với nhu cầu của mình là **${top.name}** (Giá niêm yết: **${formatPrice(top)}**). Thông tin chi tiết và hình ảnh đã được mở sẵn ở **Cột 2**, bạn có thể tham khảo thêm nhé ạ!"
-  4. TUYỆT ĐỐI KHÔNG nhận là có hàng ${missingName || 'sản phẩm khách hỏi'}, KHÔNG tự bịa giá hay thông số của sản phẩm không có!
+- BẮT BUỘC TRẢ LỜI TỰ NHIÊN THEO 3 Ý:
+  1. Nói rõ shop hiện chưa có sẵn "${missingName}".
+  2. Mời khách để lại **Số điện thoại** nếu muốn nhân viên kiểm tra nguồn hàng giúp.
+  3. Chủ động tư vấn ngay sản phẩm tương tự có sẵn là **${top.name}** (Giá niêm yết: **${formatPrice(top)}**) với ưu điểm phù hợp nhu cầu của khách.
+  4. TUYỆT ĐỐI KHÔNG tự bịa giá hay thông số!
 `;
-        } else if (productMatch.tier === 3 && (productMatch.missingProductQuery || isProductInquiry)) {
-          const missingName = productMatch.missingProductQuery || (coreQuery ? formatMissingProductName(coreQuery, conversationContextField) : 'mẫu sản phẩm này');
+          } else {
+            dynamicMatchDirective = `
+CHỈ THỊ TƯ VẤN CHUYÊN SÂU THEO NHU CẦU & NGÂN SÁCH:
+- Khách đang cần tư vấn lựa chọn dòng sản phẩm phù hợp${customerBudget ? ` (ngân sách khách nêu: ${JSON.stringify(customerBudget)})` : ''}.
+- Mẫu tiêu biểu sát nhất đang sẵn hàng: **${top.name}** (Giá niêm yết: **${formatPrice(top)}** — ${top.description || ''}).
+- Hãy đóng vai chuyên gia tư vấn thực thụ: ghi nhận đúng nhu cầu/ngân sách khách vừa thay đổi (nếu có), phân tích lý do nên chọn mẫu này hoặc so sánh nhanh 1-2 mẫu cùng danh mục trong catalog, tuyệt đối không nói "chưa tìm thấy sản phẩm".
+`;
+          }
+        } else if (productMatch.tier === 3 && productMatch.missingProductQuery) {
+          const missingName = productMatch.missingProductQuery;
           const topSimilar = productMatch.topProduct || productMatch.relatedProduct || (productMatch.rankedProducts && productMatch.rankedProducts[0]) || null;
           dynamicMatchDirective = `
-CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - TÌNH HUỐNG SẢN PHẨM KHÔNG CÓ TRONG DANH MỤC:
-- Khách đang hỏi sản phẩm: "${missingName}".
-- BẮT BUỘC TRẢ LỜI THEO ĐÚNG 3 BƯỚC TUẦN TỰ (TUYỆT ĐỐI KHÔNG ĐẢO THỨ TỰ):
-  1. BƯỚC 1 - NÓI RÕ SẢN PHẨM NÀY CHƯA TÌM THẤY TRONG DỮ LIỆU CỦA SHOP:
-     "Dạ, hiện tại sản phẩm **${missingName}** chưa tìm thấy trong dữ liệu của shop ạ."
-  2. BƯỚC 2 - XIN SỐ ĐIỆN THOẠI ĐỂ NHÂN VIÊN GỌI LẠI HỖ TRỢ / KIỂM TRA KHO:
-     "Bạn vui lòng để lại **Số điện thoại** để nhân viên bên em liên hệ lại hỗ trợ kiểm tra nguồn hàng kho và báo giá sớm nhất nhé ạ."
-  3. BƯỚC 3 - ĐỒNG THỜI MỚI GIỚI THIỆU QUA SẢN PHẨM TƯƠNG TỰ/LIÊN QUAN HOẶC MỜI XEM CỘT 2:
-     ${topSimilar ? `"Đồng thời, hiện tại bên em đang có sản phẩm tương tự / liên quan có thể bạn quan tâm là **${topSimilar.name}** (Giá niêm yết: **${formatPrice(topSimilar)}**). Thông tin chi tiết và hình ảnh đã được mở sẵn ở **Cột 2**, bạn có thể tham khảo thêm nhé ạ!"` : `"Đồng thời, toàn bộ danh mục sản phẩm hiện có của shop đã được mở sẵn ở **Cột 2**, bạn có thể tham khảo thêm các mẫu đang có sẵn tại shop ạ."`}
-  4. TUYỆT ĐỐI KHÔNG tự nhận là có hàng, KHÔNG tự bịa ra sản phẩm, và TUYỆT ĐỐI KHÔNG nhắc đến các sản phẩm cũ không liên quan!
+CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - TÌNH HUỐNG SẢN PHẨM NGOÀI DANH MỤC:
+- Khách đang hỏi sản phẩm: "${missingName}" (hiện chưa có trong kho dữ liệu của shop).
+- BẮT BUỘC TRẢ LỜI CHUYÊN NGHIỆP & TỰ NHIÊN:
+  1. Lịch sự xác nhận shop hiện chưa phân phối/chưa có sẵn **${missingName}**.
+  2. Mời khách để lại **Số điện thoại** nếu muốn nhân viên hỗ trợ tìm nguồn hàng giúp.
+  3. ${topSimilar ? `Chủ động đề xuất ngay sản phẩm tương tự đang sẵn hàng phù hợp nhu cầu của khách: **${topSimilar.name}** (Giá niêm yết: **${formatPrice(topSimilar)}**).` : `Giới thiệu ngay 2-3 dòng sản phẩm cùng công dụng đang có sẵn trong catalog (nếu có) phù hợp ngân sách/ngành nghề của khách.`}
+  4. TUYỆT ĐỐI KHÔNG tự bịa sản phẩm không có trong catalog!
+`;
+        } else if (productMatch.tier === 3 && (isProductInquiry || isConsultativeBudgetOrCategoryQuery(normMessage, coreQuery) || matchedField)) {
+          const scopeField = matchedField || conversationContextField || (selectedProduct?.field) || null;
+          const domainKeywords = /kiem\s*gia|dem\s*tien|polymer|ngan\s*hang|xinda|xiudun|modul/i.test(normMessage)
+            ? ['đếm tiền', 'bó tiền', 'modul', 'kiểm giả']
+            : [];
+          const candidatePool = allProducts.filter((p) => {
+            if (scopeField && p.field === scopeField) return true;
+            const hay = `${p.name || ''} ${p.field || ''} ${p.description || ''}`.toLowerCase();
+            return domainKeywords.some((kw) => hay.includes(kw));
+          });
+          const poolSummary = candidatePool.slice(0, 5)
+            .map((p) => `- **${p.name}** (${formatPrice(p)}): ${formatShortDesc(p.description, 120)}`)
+            .join('\n');
+          dynamicMatchDirective = `
+CHỈ THỊ TƯ VẤN CHUYÊN SÂU THEO DANH MỤC & NGÂN SÁCH:
+- Khách đang cần tư vấn lựa chọn dòng phù hợp ("${message}")${customerBudget ? ` với ngân sách ${JSON.stringify(customerBudget)}` : ''}.
+- TUYỆT ĐỐI KHÔNG nói "chưa tìm thấy sản phẩm" trừ khi khách hỏi đích danh 1 hãng khác không có trong kho (nếu khách có nhắc thương hiệu ngoài như XINDA, chỉ cần khéo léo nói shop chuyên phân phối chính hãng các dòng sẵn kho bên dưới và so sánh sát nhu cầu).
+${poolSummary ? `- Các mẫu đang SẴN HÀNG phù hợp nhất để tư vấn:\n${poolSummary}` : '- Dựa vào Danh mục sản phẩm ở trên, hãy chọn 2-3 mẫu phù hợp nhất về công năng & ngân sách để tư vấn cụ thể cho khách.'}
+- Tư vấn mạch lạc, thực tế, ghi nhớ tên/ngành nghề/ngân sách từ các lượt trước nếu có, nêu rõ mức giá thực tế của từng mẫu và hỏi 1 câu gợi mở tự nhiên.
 `;
         }
 
@@ -3844,7 +3903,8 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
 
       if (tier === 2) {
         // TÌNH HUỐNG 2: Giống từ 80% đến dưới 90%
-        const missingName = productMatch?.missingProductQuery || (coreQuery ? formatMissingProductName(coreQuery, conversationContextField) : null);
+        const isConsultative = isConsultativeBudgetOrCategoryQuery(normMessage, coreQuery);
+        const missingName = productMatch?.missingProductQuery || (!isConsultative && coreQuery ? formatMissingProductName(coreQuery, conversationContextField) : null);
         if (missingName && missingName !== top.name) {
           return `${politeAskBanner}Dạ hiện tại sản phẩm **${missingName}** chưa tìm thấy trong dữ liệu của shop ạ.\n\n${capRef} vui lòng để lại **Số điện thoại** để nhân viên bên em liên hệ lại hỗ trợ kiểm tra nguồn hàng kho và báo giá sớm nhất nhé ạ.\n\nĐồng thời, hiện tại bên em đang có sản phẩm tương tự rất phù hợp là:\n\n🌟 **${top.name}**\n💵 **Giá niêm yết:** **${formatPrice(top)}**\n\n${salesPitch}\n\nThông số chi tiết và hình ảnh thực tế đã được mở sẵn ở **Cột 2**, ${customerRef} có thể tham khảo thêm nhé ạ!`;
         }

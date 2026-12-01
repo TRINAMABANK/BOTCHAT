@@ -121,17 +121,22 @@ export async function callGemini(promptOrContents, options = {}) {
     bodyPayload.generationConfig.responseMimeType = 'application/json';
   }
 
-  // Fallback candidate list to automatically handle model deprecation (404) or overload (503)
+  // Fallback candidate list ordered by live latency & availability; automatically handles 404/429/503/timeout
+  const safeRequestedModel =
+    requestedModel && requestedModel !== 'gemini-pro-latest' && requestedModel !== 'gemini-2.5-flash' && requestedModel !== 'gemini-2.5-flash-lite'
+      ? requestedModel
+      : null;
   const candidateModels = [
-    requestedModel,
-    'gemini-flash-lite-latest',
+    safeRequestedModel,
     'gemini-3.5-flash-lite',
-    'gemini-flash-latest',
-    'gemini-3.7-flash',
+    'gemini-flash-lite-latest',
+    'gemini-3-flash-preview',
     'gemini-3.8-flash',
-    'gemini-pro-latest'
+    'gemini-3.7-flash',
+    'gemini-flash-latest'
   ].filter((m, idx, arr) => m && arr.indexOf(m) === idx);
 
+  const retryableStatuses = new Set([404, 429, 503]);
   let lastError = null;
   for (const model of candidateModels) {
     try {
@@ -141,12 +146,12 @@ export async function callGemini(promptOrContents, options = {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyPayload),
-        signal: AbortSignal.timeout(12000)
+        signal: AbortSignal.timeout(8000)
       });
 
       if (!res.ok) {
         const errText = await res.text();
-        if (res.status === 404 || res.status === 503) {
+        if (retryableStatuses.has(res.status)) {
           console.warn(`[GEMINI API] Model "${model}" returned HTTP ${res.status}. Auto-trying next candidate model...`);
           lastError = new Error(`Google Gemini API (${model}) HTTP ${res.status}: ${errText}`);
           continue;
@@ -162,7 +167,11 @@ export async function callGemini(promptOrContents, options = {}) {
       }
     } catch (err) {
       lastError = err;
-      if (err.message?.includes('HTTP 404') || err.message?.includes('HTTP 503')) {
+      const isRetryableErr =
+        err.name === 'TimeoutError' ||
+        err.name === 'AbortError' ||
+        /HTTP (?:404|429|503)\b/.test(err.message || '');
+      if (isRetryableErr) {
         continue;
       }
       throw err;

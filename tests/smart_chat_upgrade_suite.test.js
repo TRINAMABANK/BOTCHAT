@@ -9,6 +9,7 @@
 
 import assert from 'assert';
 import { initDatabase } from '../server/db.js';
+import { callGemini } from '../server/geminiService.js';
 import { IntentEngine } from '../server/services/intelligence/intentEngine.js';
 import { AppointmentHandler } from '../server/services/intelligence/appointmentHandler.js';
 import { NaturalHumanConversationEngine } from '../server/services/intelligence/naturalHumanConversationEngine.js';
@@ -86,6 +87,55 @@ await runAsyncTest('5. Multi-turn chat via CentralBrainService answers both advi
   });
   assert.strictEqual(r2.success, true);
   assert(r2.reply.includes('không có chi') || r2.reply.includes('Rất vui'), 'Polite thank-you response');
+});
+
+await runAsyncTest('6. Polymer 500k banknote denomination must NOT overwrite customer budget slot', async () => {
+  const res = IntentEngine.analyzeIntent('Cách phân biệt tiền polymer 500k thật và giả tinh vi hiện nay là gì?');
+  assert.strictEqual(res.slots.budgetMax, null, 'Banknote 500k must not parse as 500000 budgetMax');
+});
+
+await runAsyncTest('7. Consultation & budget shift NEVER echo raw intro or budget sentences as missing products', async () => {
+  const convId = `conv_consult_clean_${Date.now()}`;
+  const t1 = await CentralBrainService.processChat({
+    conversationId: convId,
+    message: 'Tôi tên là Minh, làm ở ngân hàng cần tư vấn máy đếm tiền XINDA tầm 10 triệu',
+    orgId: 'org_default'
+  });
+  assert.strictEqual(t1.success, true);
+  assert(!t1.reply.includes('tên là Minh, làm ở ngân hàng'), 'Turn 1 must not echo raw self-intro as missing product');
+
+  const t2 = await CentralBrainService.processChat({
+    conversationId: convId,
+    message: 'Thôi tôi nâng ngân sách lên tầm 18 triệu chọn dòng kiểm giả cao cấp nhất nhé',
+    orgId: 'org_default'
+  });
+  assert.strictEqual(t2.success, true);
+  assert(!t2.reply.includes('Thôi tôi nâng ngân sách'), 'Turn 2 must not echo raw budget-shift sentence as missing product');
+});
+
+await runAsyncTest('8. callGemini automatically skips HTTP 429 / 404 / 503 candidates to reach healthy model', async () => {
+  const origFetch = globalThis.fetch;
+  const calledModels = [];
+  globalThis.fetch = async (url) => {
+    const m = String(url).match(/models\/([^:]+):generateContent/);
+    const modelName = m ? m[1] : 'unknown';
+    calledModels.push(modelName);
+    if (calledModels.length === 1) {
+      return { ok: false, status: 429, text: async () => 'Quota exceeded' };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: 'Gemini healthy reply' }] } }] })
+    };
+  };
+  try {
+    const out = await callGemini('Xin chao', { apiKey: 'AIzaTestFakeKey123456', model: 'gemini-3.5-flash-lite' });
+    assert.strictEqual(out, 'Gemini healthy reply');
+    assert.strictEqual(calledModels.length, 2, 'Must fail over to 2nd candidate after 429');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
 
 console.log('-----------------------------------------------------------------');

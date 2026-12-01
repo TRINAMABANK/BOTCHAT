@@ -1424,9 +1424,15 @@ export class IntentEngine {
       budgetMax = parseFloat(millionMatch[1].replace(',', '.')) * 1000000;
     }
 
-    const thousandMatch = normText.match(/(?:dưới|duoi|tầm|tam|khoảng|khoang|ngân sách|ngan sach|loại|loai|mức|muc|giá|gia)?\s*(\d+)\s*(?:k|nghìn|ngan)\b/i);
-    if (thousandMatch) {
-      budgetMax = parseInt(thousandMatch[1], 10) * 1000;
+    if (!millionMatch) {
+      const thousandMatch = normText.match(/(?:dưới|duoi|tầm|tam|khoảng|khoang|ngân sách|ngan sach|loại|loai|mức|muc|giá|gia)?\s*(\d+)\s*(?:k|nghìn|ngan)\b/i);
+      if (thousandMatch && thousandMatch.index !== undefined) {
+        const beforeMatch = normText.slice(Math.max(0, thousandMatch.index - 24), thousandMatch.index);
+        const isBanknoteDenomination = /(?:tờ|to|tiền|tien|polymer|polime|mệnh\s*giá|menh\s*gia|đồng|dong|tiền\s+giấy)\s*$/i.test(beforeMatch);
+        if (!isBanknoteDenomination) {
+          budgetMax = parseInt(thousandMatch[1], 10) * 1000;
+        }
+      }
     }
 
     // 3. Known Brand identification
