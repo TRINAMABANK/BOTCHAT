@@ -19,6 +19,7 @@ import { CentralBrainService } from '../services/centralBrainService.js';
 import { requireAdmin } from '../middleware/authMiddleware.js';
 import { QuantumTelemetryService } from '../services/quantum/quantumTelemetryService.js';
 import { QuantumEngineAdapter } from '../services/adapters/quantumEngineAdapter.js';
+import ExpertCouncilManager from '../services/intelligence/expertCouncilManager.js';
 
 const router = express.Router();
 
@@ -277,6 +278,43 @@ router.post('/quantum/toggle', async (req, res) => {
       success: true,
       isEnabled: QuantumEngineAdapter.isEnabled()
     });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 8. Verified Multi-Specialist Expert Council Endpoints
+router.post('/council/convene', async (req, res) => {
+  try {
+    const { topic, query, conversationId, quantity, budget, useLlmSynthesis } = req.body || {};
+    if (!query && !topic) {
+      return res.status(400).json({ success: false, error: 'Thiếu nội dung query hoặc topic cần Hội đồng thẩm định.' });
+    }
+    const products = await db.all('SELECT id, name, field, price, description FROM products WHERE is_active = 1 LIMIT 20');
+    const qLower = String(query || topic || '').toLowerCase();
+    const matchedProducts = products.filter((p) => qLower.includes((p.name || '').toLowerCase()) || (qLower.includes('đếm tiền') && (p.name || '').toLowerCase().includes('đếm tiền')));
+
+    const result = await ExpertCouncilManager.conductVerifiedCouncilDeliberation({
+      topic: topic || 'Thẩm định Hội đồng Chuyên gia AI',
+      query: query || topic,
+      matchedProducts,
+      conversationId: conversationId || null,
+      orgId: req.orgId || 'org_default',
+      quantity: quantity || 1,
+      budget: budget || null,
+      useLlmSynthesis: useLlmSynthesis !== false
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/council/history', async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit || '20', 10) || 20, 100);
+    const history = await ExpertCouncilManager.getDeliberationHistory(req.orgId || 'org_default', limit);
+    res.json({ success: true, total: history.length, history });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

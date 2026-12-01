@@ -49,8 +49,11 @@ async function getJwtSecret() {
     return cachedJwtSecret;
   } catch (err) {
     console.error('[AUTH SECRET ERROR]', err.message);
-    const fallback = process.env.JWT_SECRET || 'triai_master_secure_admin_jwt_secret_quangnhuttri_2026_0982441446_key';
-    cachedJwtSecret = fallback;
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('[FATAL SECURITY] Unable to load or generate JWT signing secret from environment or database.');
+    }
+    const ephemeralDevSecret = crypto.randomBytes(32).toString('hex');
+    cachedJwtSecret = ephemeralDevSecret;
     return cachedJwtSecret;
   }
 }

@@ -1123,6 +1123,54 @@ export async function initDatabase() {
     console.error('[MIGRATION ERROR] Quantum Engine V1 migration error:', err);
   }
 
+  // 23. ENTERPRISE 4-PILLAR HARDENING TABLES (Council Audits, Persistent Autonomy, G8 Evolution Evidence)
+  try {
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS ai_council_deliberations (
+        council_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        conversation_id TEXT,
+        topic TEXT,
+        query_text TEXT,
+        specialists_json TEXT,
+        opinions_json TEXT,
+        safeguards_json TEXT,
+        consensus_verdict TEXT,
+        llm_synthesis TEXT,
+        qa_verified INTEGER DEFAULT 1,
+        latency_ms INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS ai_autonomy_actions (
+        action_id TEXT PRIMARY KEY,
+        session_id TEXT,
+        org_id TEXT DEFAULT 'org_default',
+        action_type TEXT NOT NULL,
+        tier INTEGER NOT NULL DEFAULT 2,
+        description TEXT,
+        payload_json TEXT,
+        status TEXT NOT NULL DEFAULT 'PENDING_CONFIRMATION',
+        executed_result_json TEXT,
+        approved_by TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        expires_at INTEGER
+      );
+
+      CREATE TABLE IF NOT EXISTS g8_evolution_evidence (
+        evidence_id TEXT PRIMARY KEY,
+        cycle_type TEXT NOT NULL,
+        metrics_json TEXT NOT NULL,
+        delta_summary TEXT,
+        verified_by TEXT,
+        created_at TEXT NOT NULL
+      );
+    `);
+  } catch (err) {
+    console.error('[MIGRATION ERROR] Enterprise 4-Pillar tables error:', err);
+  }
+
   console.log('[DB READY] Database initialization and schema migration completed.');
 }
 

@@ -15,11 +15,13 @@ import learningRoutes from './routes/learningRoutes.js';
 import memoryRoutes from './routes/memoryRoutes.js';
 import secretaryRoutes from './routes/secretaryRoutes.js';
 import evolutionRoutes from './routes/evolutionRoutes.js';
+import autonomyRoutes from './routes/autonomyRoutes.js';
 import { ReminderScheduler } from './services/secretary/reminderScheduler.js';
 import { SmartSchedulerDaemon } from './services/assistant/smartSchedulerDaemon.js';
 const SalesEngine = SalesEngineAdapter;
 import { testGeminiConnection, analyzeProductFromWebpage } from './geminiService.js';
 import { requireAdmin, optionalAuth } from './middleware/authMiddleware.js';
+import { securityHeaders, createRateLimiter, apiPayloadGuard, getSecurityPostureReport } from './middleware/securityMiddleware.js';
 import AuthService from './services/authService.js';
 import { isSafePublicUrl } from './utils/ssrfProtection.js';
 import { CrmLeadService } from './services/crmLeadService.js';
@@ -66,8 +68,19 @@ app.use(cors({
   credentials: true
 }));
 
+app.disable('x-powered-by');
+app.use(securityHeaders);
 app.use(express.json({ limit: '8mb' }));
 app.use(express.urlencoded({ extended: true, limit: '8mb' }));
+app.use('/api/', apiPayloadGuard);
+
+const globalApiLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 240, keyPrefix: 'global_api' });
+const chatApiLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60, keyPrefix: 'chat_api' });
+const authApiLimiter = createRateLimiter({ windowMs: 300_000, maxRequests: 25, keyPrefix: 'auth_api' });
+
+app.use('/api/', globalApiLimiter);
+app.use('/api/chat/', chatApiLimiter);
+app.use('/api/auth/login', authApiLimiter);
 
 // Persistent local uploads directory served directly at /uploads
 const uploadsDir = path.resolve(__dirname, '../public/uploads');
@@ -109,13 +122,8 @@ app.use('/api', secretaryRoutes);
 // Mount TRÍ AI Autonomous Evolution Engine APIs (G8)
 app.use('/api/g8', evolutionRoutes);
 
-// Anti-tamper & Security headers
-app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
-  next();
-});
+// Mount TRÍ AI Persistent Autonomy Action & Approval APIs
+app.use('/api/autonomy', autonomyRoutes);
 
 // -----------------------------------------------------------------------------
 // 1. HEALTH & SYSTEM STATUS
@@ -1147,6 +1155,23 @@ app.get('/api/system/audit-logs', requireAdmin, async (req, res) => {
   try {
     const rows = await db.all('SELECT * FROM auth_audit_logs ORDER BY id DESC LIMIT 50');
     res.json({ success: true, logs: rows || [] });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/system/security-posture', requireAdmin, async (req, res) => {
+  try {
+    const auditRow = await db.get('SELECT COUNT(*) as c FROM auth_audit_logs').catch(() => ({ c: 0 }));
+    const revokedRow = await db.get('SELECT COUNT(*) as c FROM revoked_tokens').catch(() => ({ c: 0 }));
+    res.json({
+      success: true,
+      posture: getSecurityPostureReport(),
+      metrics: {
+        auditLogsCount: auditRow?.c || 0,
+        revokedTokensCount: revokedRow?.c || 0
+      }
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

@@ -110,6 +110,25 @@ export class AutoGeneticHealingEngine {
       registeredWithG8: true
     };
 
+    // Ghi nhận bằng chứng tự phục hồi vào SQLite (g8_evolution_evidence)
+    try {
+      const now = new Date().toISOString();
+      await db.run(
+        `INSERT INTO g8_evolution_evidence (evidence_id, cycle_type, metrics_json, delta_summary, verified_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          `ev_heal_${Date.now()}_${randomUUID().slice(0, 6)}`,
+          'AUTO_GENETIC_HEALING_POST_MORTEM',
+          JSON.stringify({ totalLeadsAnalyzed: postMortemCases.length, frictionSummary, proposalId: evolutionProposal.proposalId }),
+          `Analyzed ${postMortemCases.length} lead cases; dominant friction=${evolutionProposal.dominantFriction}`,
+          'AutoGeneticHealingEngine V4.0',
+          now
+        ]
+      );
+    } catch {
+      // Non-blocking audit persistence
+    }
+
     return {
       success: true,
       timestamp: new Date().toISOString(),

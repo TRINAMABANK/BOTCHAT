@@ -20,9 +20,14 @@ import { ContinuousOptimizer } from '../services/evolution/continuousOptimizer.j
 import { RegressionGuardian } from '../services/evolution/regressionGuardian.js';
 import { EvolutionGovernance } from '../services/evolution/evolutionGovernance.js';
 import { FounderControlGate } from '../services/evolution/founderControlGate.js';
+import { AutoGeneticHealingEngine } from '../services/intelligence/autoGeneticHealingEngine.js';
+import { requireAdmin } from '../middleware/authMiddleware.js';
 import db from '../db.js';
 
 const router = express.Router();
+
+// Enforce Admin RBAC on all G8 Evolution routes (Security Hardening)
+router.use(requireAdmin);
 
 /**
  * GET /api/g8/dashboard
@@ -165,6 +170,47 @@ router.post('/founder/approve', async (req, res) => {
     res.json({ success: true, result });
   } catch (err) {
     res.status(403).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * GET /api/g8/evidence
+ * Return verifiable database-backed learning, evolution, council & healing proofs
+ */
+router.get('/evidence', async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit || '20', 10) || 20, 100);
+    const snapshot = await SelfAssessmentEngine.getEvidenceSnapshot(limit);
+    res.json(snapshot);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/g8/evidence/run
+ * Execute a full live verification & self-healing cycle and store immutable proof
+ */
+router.post('/evidence/run', async (req, res) => {
+  try {
+    const healing = await AutoGeneticHealingEngine.runPostMortemAnalysis({ limit: 15 });
+    const evidenceCycle = await SelfAssessmentEngine.recordEvidenceCycle({
+      cycleType: 'G8_FULL_VERIFIED_EVOLUTION_CYCLE',
+      verifiedBy: req.user?.username || 'admin'
+    });
+    const telemetry = await ContinuousOptimizer.computeDailyTelemetry();
+    res.json({
+      success: true,
+      evidenceCycle,
+      healingSummary: {
+        totalLeadsAnalyzed: healing.totalLeadsAnalyzed,
+        frictionSummary: healing.frictionSummary,
+        proposalId: healing.evolutionProposal?.proposalId
+      },
+      telemetry
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

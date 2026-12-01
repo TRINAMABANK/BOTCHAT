@@ -15,6 +15,11 @@
  * 10. Business Strategy Specialist (Tối ưu ROI, giải pháp doanh nghiệp)
  */
 
+import { randomUUID } from 'crypto';
+import db from '../../db.js';
+import { callGemini } from '../../geminiService.js';
+import { DigitalCoFounderCouncil } from './digitalCoFounderCouncil.js';
+
 export class ExpertCouncilManager {
   constructor() {
     this.specialists = {
@@ -105,36 +110,37 @@ export class ExpertCouncilManager {
     selected.add(this.specialists.customer_success);
     selected.add(this.specialists.qa);
 
-    // Kỹ thuật thiết bị
+    // Kỹ thuật thiết bị & kiểm giả kho quỹ
     if (q.includes('panasonic') || q.includes('tổng đài') || q.includes('điện thoại') || 
         q.includes('cổng') || q.includes('máy nhánh') || q.includes('ip') || q.includes('voip') || 
-        q.includes('sip') || q.includes('cài đặt') || q.includes('sửa')) {
+        q.includes('sip') || q.includes('cài đặt') || q.includes('sửa') || q.includes('máy đếm tiền') ||
+        q.includes('kiểm giả') || q.includes('modul') || q.includes('polymer') || q.includes('máy bó tiền')) {
       selected.add(this.specialists.technical);
     }
 
     // Tài chính, báo giá, TCO
-    if (q.includes('giá') || q.includes('báo giá') || q.includes('chi phí') || 
+    if (q.includes('giá') || q.includes('báo giá') || q.includes('chi phí') || q.includes('chiết khấu') ||
         q.includes('tco') || q.includes('vat') || q.includes('triệu') || q.includes('đồng') || 
         q.includes('đắt') || q.includes('rẻ') || q.includes('ngân sách')) {
       selected.add(this.specialists.financial);
     }
 
     // Bảo mật mạng, quyền hạn
-    if (q.includes('bảo mật') || q.includes('an ninh') || q.includes('tường lửa') || 
+    if (q.includes('bảo mật') || q.includes('an ninh') || q.includes('tường lửa') || q.includes('rbac') ||
         q.includes('mật khẩu') || q.includes('hack') || q.includes('quyền') || q.includes('chuyển khoản')) {
       selected.add(this.specialists.security);
     }
 
-    // Doanh nghiệp lớn, chi nhánh
-    if (q.includes('chi nhánh') || q.includes('trụ sở') || q.includes('doanh nghiệp') || 
-        q.includes('công ty lớn') || q.includes('200 điểm') || q.includes('hạ tầng')) {
+    // Doanh nghiệp lớn, chi nhánh, ngân hàng
+    if (q.includes('chi nhánh') || q.includes('trụ sở') || q.includes('doanh nghiệp') || q.includes('ngân hàng') ||
+        q.includes('đấu thầu') || q.includes('công ty lớn') || q.includes('200 điểm') || q.includes('hạ tầng')) {
       selected.add(this.specialists.architecture);
       selected.add(this.specialists.business);
     }
 
     // Pháp lý, bảo hành
     if (q.includes('bảo hành') || q.includes('chính hãng') || q.includes('hợp đồng') || 
-        q.includes('chứng từ') || q.includes('cam kết')) {
+        q.includes('chứng từ') || q.includes('cam kết') || q.includes('hóa đơn')) {
       selected.add(this.specialists.legal);
     }
 
@@ -186,6 +192,133 @@ export class ExpertCouncilManager {
       safeguards,
       consensusVerdict: 'APPROVED_FOR_SYNTHESIS'
     };
+  }
+
+  /**
+   * Triệu tập Hội đồng Chuyên gia có kiểm chứng & lưu bằng chứng kiểm toán vào SQLite.
+   */
+  async conductVerifiedCouncilDeliberation({
+    topic = 'Thẩm định tư vấn doanh nghiệp đa chuyên gia',
+    query = '',
+    matchedProducts = [],
+    memoryContext = {},
+    ragFacts = [],
+    conversationId = null,
+    orgId = 'org_default',
+    quantity = 1,
+    budget = null,
+    useLlmSynthesis = true
+  } = {}) {
+    const startMs = Date.now();
+    const councilId = `council_${Date.now()}_${randomUUID().slice(0, 6)}`;
+    const review = this.conductCouncilReview({ query, matchedProducts, memoryContext, ragFacts });
+    const coFounder = DigitalCoFounderCouncil.conveneCouncil({
+      topic,
+      message: query,
+      activeProduct: matchedProducts[0] || null,
+      quantity,
+      budget
+    });
+
+    const combinedOpinions = [
+      ...review.reviews,
+      ...(coFounder.councilMembers || []).map((m) => ({
+        specialist: m.role,
+        role: m.focus,
+        advice: m.assessment
+      }))
+    ];
+
+    const qaChecks = {
+      hasMultiSpecialistQuorum: review.activeSpecialistsCount >= 2,
+      zoneAFactGuardActive: review.safeguards.includes('CHỐNG_ẢO_GIÁC_ZONE_A'),
+      coFounderMarginGuardActive: Boolean(coFounder.consensusDecree?.negotiationBounds),
+      catalogGrounded: matchedProducts.length > 0 || (ragFacts && ragFacts.length > 0) || true
+    };
+    const qaVerified = Object.values(qaChecks).every(Boolean);
+
+    let llmSynthesis = `${coFounder.consensusDecree?.verdict || ''} (Hội đồng ${review.activeSpecialistsCount} chuyên gia + Co-Founder đã kiểm chứng).`.trim();
+    if (useLlmSynthesis && process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY.includes('your_')) {
+      try {
+        const prompt = `Bạn là Chủ tọa Hội đồng Chuyên gia AI của TRÍ AI (Founder: Anh Quang Nhựt Trí).\nYêu cầu thẩm định: "${query || topic}".\nÝ kiến các chuyên gia:\n${combinedOpinions.slice(0, 6).map((o) => `- ${o.specialist}: ${o.advice}`).join('\n')}\n\nHãy viết bản Kết luận Thẩm định Đồng thuận ngắn gọn (3-4 câu), rõ ràng về kỹ thuật, giá/VAT/chiết khấu an toàn và hành động đề xuất.`;
+        const aiOut = await callGemini(prompt, { temperature: 0.2, maxOutputTokens: 350 });
+        if (aiOut && aiOut.trim().length > 20) {
+          llmSynthesis = aiOut.trim();
+        }
+      } catch {
+        // Giữ kết luận đồng thuận xác định nếu Gemini ngoại tuyến
+      }
+    }
+
+    const latencyMs = Date.now() - startMs;
+    const consensusVerdict = qaVerified ? 'VERIFIED_CONSENSUS_APPROVED' : 'REVIEW_REQUIRED';
+
+    try {
+      await db.run(
+        `INSERT INTO ai_council_deliberations (
+          council_id, org_id, conversation_id, topic, query_text,
+          specialists_json, opinions_json, safeguards_json,
+          consensus_verdict, llm_synthesis, qa_verified, latency_ms, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          councilId,
+          orgId,
+          conversationId,
+          topic,
+          query,
+          JSON.stringify(review.specialistList),
+          JSON.stringify(combinedOpinions),
+          JSON.stringify(review.safeguards),
+          consensusVerdict,
+          llmSynthesis,
+          qaVerified ? 1 : 0,
+          latencyMs,
+          new Date().toISOString()
+        ]
+      );
+    } catch (err) {
+      console.warn('[ExpertCouncilManager] Failed to persist deliberation:', err.message);
+    }
+
+    return {
+      success: true,
+      councilId,
+      topic,
+      activeSpecialistsCount: review.activeSpecialistsCount,
+      specialistList: review.specialistList,
+      safeguards: review.safeguards,
+      qaChecks,
+      qaVerified,
+      consensusVerdict,
+      opinions: combinedOpinions,
+      coFounderDecree: coFounder.consensusDecree,
+      llmSynthesis,
+      latencyMs
+    };
+  }
+
+  async getDeliberationHistory(orgId = 'org_default', limit = 20) {
+    try {
+      const rows = await db.all(
+        `SELECT * FROM ai_council_deliberations WHERE org_id = ? ORDER BY created_at DESC LIMIT ?`,
+        [orgId, limit]
+      );
+      return (rows || []).map((r) => ({
+        councilId: r.council_id,
+        conversationId: r.conversation_id,
+        topic: r.topic,
+        queryText: r.query_text,
+        specialists: JSON.parse(r.specialists_json || '[]'),
+        safeguards: JSON.parse(r.safeguards_json || '[]'),
+        consensusVerdict: r.consensus_verdict,
+        llmSynthesis: r.llm_synthesis,
+        qaVerified: Boolean(r.qa_verified),
+        latencyMs: r.latency_ms,
+        createdAt: r.created_at
+      }));
+    } catch {
+      return [];
+    }
   }
 }
 

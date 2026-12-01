@@ -55,6 +55,7 @@ import { VerifyAndControlEngine } from './intelligence/verifyAndControlEngine.js
 import { InternalMonologueEngine } from './intelligence/internalMonologueEngine.js';
 import { AutonomousCognitiveDaemon } from './intelligence/autonomousCognitiveDaemon.js';
 import { DigitalCoFounderCouncil } from './intelligence/digitalCoFounderCouncil.js';
+import ExpertCouncilManager from './intelligence/expertCouncilManager.js';
 import { MarketRadarEngine } from './intelligence/marketRadarEngine.js';
 import { HardwareVisionIntuition } from './intelligence/hardwareVisionIntuition.js';
 import { AutoGeneticHealingEngine } from './intelligence/autoGeneticHealingEngine.js';
@@ -231,6 +232,34 @@ export class CentralBrainService {
    */
   static conveneCoFounderCouncil(params = {}) {
     return DigitalCoFounderCouncil.conveneCouncil(params);
+  }
+
+  /**
+   * Verified Multi-Specialist Expert Council Deliberation with SQLite Audit Trail
+   */
+  static async conveneVerifiedExpertCouncil(params = {}) {
+    return await ExpertCouncilManager.conductVerifiedCouncilDeliberation(params);
+  }
+
+  static async _attachCouncilVerificationIfHighStakes({ query, matchedProducts = [], conversationId, orgId, toolsUsed = [] }) {
+    const highStakesRegex = /(?:ngân\s+hàng|doanh\s+nghiệp|chi\s+nhánh|đấu\s+thầu|hợp\s+đồng|chiết\s+khấu|hóa\s+đơn|vat|tco|bảo\s+mật|báo\s+giá)/i;
+    if (!highStakesRegex.test(query || '')) return toolsUsed;
+    try {
+      const councilAudit = await ExpertCouncilManager.conductVerifiedCouncilDeliberation({
+        topic: 'Kiểm chứng tư vấn doanh nghiệp thời gian thực',
+        query,
+        matchedProducts,
+        conversationId,
+        orgId,
+        useLlmSynthesis: false
+      });
+      if (councilAudit?.qaVerified) {
+        return [...new Set([...toolsUsed, 'expert_council_verified'])];
+      }
+    } catch {
+      // Non-blocking audit hook
+    }
+    return toolsUsed;
   }
 
   /**
@@ -484,6 +513,16 @@ export class CentralBrainService {
       }));
     } catch (_) {}
 
+    if (res && res.success) {
+      res.toolsUsed = await CentralBrainService._attachCouncilVerificationIfHighStakes({
+        query: (params?.message || '').trim(),
+        matchedProducts: res.recommendedProduct ? [res.recommendedProduct] : (res.products || []).slice(0, 3),
+        conversationId: params?.conversationId,
+        orgId: params?.orgId || 'org_default',
+        toolsUsed: res.toolsUsed || []
+      });
+    }
+
     return res;
   }
 
@@ -708,6 +747,13 @@ export class CentralBrainService {
     // CF-2. CONVERSATIONAL VERBAL APPROVAL / CANCELLATION (Kịch bản 7: "Thôi, đừng gửi báo giá nữa")
     const approvalEval = AutonomyApprovalEngine.evaluateConversationalResponse(trimmedMsg, conversationId);
     if (approvalEval.isCancellation || approvalEval.isApproval) {
+      if (approvalEval.pendingAction?.actionId) {
+        if (approvalEval.isApproval) {
+          await AutonomyApprovalEngine.executeApprovedAction(approvalEval.pendingAction.actionId, 'conversational_user').catch(() => {});
+        } else {
+          await AutonomyApprovalEngine.cancelAction(approvalEval.pendingAction.actionId, 'conversational_user', trimmedMsg).catch(() => {});
+        }
+      }
       return ResponseEngine.formatResponse({
         replyText: approvalEval.replyText,
         revealCatalog: false,
@@ -2597,9 +2643,10 @@ QUY TẮC BẮT BUỘC:
               vatPercent: 10
             });
 
-            AutonomyApprovalEngine.registerPendingAction({
-              actionType: 'SEND_QUOTATION',
+            AutonomyApprovalEngine.registerPendingAction(conversationId, {
+              actionType: 'SEND_FORMAL_QUOTATION',
               tier: 2,
+              orgId: orgId || 'org_default',
               description: `Gửi bảng báo giá ${qRes.quoteCode} trị giá ${(qRes.finalAmount || 0).toLocaleString('vi-VN')} VNĐ cho khách hàng`,
               payload: {
                 quoteCode: qRes.quoteCode,
@@ -2607,7 +2654,6 @@ QUY TẮC BẮT BUỘC:
                 customerPhone: args.customer_phone || customerInfo?.phone || '',
                 finalAmount: qRes.finalAmount
               },
-              conversationId,
               actor: 'AI'
             });
 
