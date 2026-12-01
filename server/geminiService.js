@@ -141,7 +141,7 @@ export async function callGemini(promptOrContents, options = {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyPayload),
-        signal: AbortSignal.timeout(5000)
+        signal: AbortSignal.timeout(12000)
       });
 
       if (!res.ok) {

@@ -17,6 +17,11 @@ import { IntentEngine, DOMAIN_INTENTS, INTENT_GROUPS } from './intentEngine.js';
 import { callGemini } from '../../geminiService.js';
 import { DomainRegistry } from '../domains/domainRegistry.js';
 import { DeepResearchEngine } from './deepResearchEngine.js';
+import { RagService } from '../ragService.js';
+import { KnowledgeGraphEngine } from './knowledgeGraphEngine.js';
+import { HumanMemoryEngine } from './humanMemoryEngine.js';
+import { ContextEngine } from './contextEngine.js';
+import db from '../../db.js';
 
 export class NaturalHumanConversationEngine {
   /**
@@ -157,8 +162,8 @@ export class NaturalHumanConversationEngine {
 
   /**
    * 2. XỬ LÝ HỘI THOẠI TỰ NHIÊN NHƯ CHUYÊN GIA (Natural Conversational Handler)
-   * 
-   * Trả lời trực tiếp điều khách quan tâm, tuyệt đối không chèn ép sản phẩm khi khách không có nhu cầu mua.
+   *
+   * Kết nối trực tiếp: Conversation History + Living Memory + Knowledge Graph + Neural/Hybrid RAG + DB Catalog + Gemini LLM
    */
   static async handleConversation(context = {}) {
     const {
@@ -171,76 +176,163 @@ export class NaturalHumanConversationEngine {
 
     const analyzed = this.analyzeConversationContext({ message, context });
 
-    // 1. Chào hỏi xã giao / Small Talk
-    if (analyzed.isCasualChat) {
+    // 1. Chào hỏi xã giao ngắn gọn thuần túy
+    const wordCount = (message || '').trim().split(/\s+/).filter(Boolean).length;
+    if (analyzed.isCasualChat && wordCount <= 8) {
       return this.handleCasualChat(message, customerInfo);
     }
 
-    // 2. Chuyên gia tư vấn Đa Lĩnh Vực (Domain Expert) hoặc Nghiên Cứu Sâu (Deep Research)
-    const identifiedDomain = DomainRegistry.identifyDomain(message, context);
-    if (identifiedDomain && !analyzed.hasExplicitSalesIntent) {
-      const domainResult = DomainRegistry.executeDomainConsultation(identifiedDomain, message, context);
-      return {
-        replyText: this.sanitizeResponse(domainResult.consultationText, { hasExplicitSalesIntent: false }),
-        stage: 'NATURAL_DOMAIN_CONSULTATION',
-        toolsUsed: ['natural_human_conversation_engine', 'domain_registry', identifiedDomain.toLowerCase()]
-      };
+    // 2. Truy xuất song song: Lịch sử hội thoại + Ký ức Dài hạn + Đồ thị Tri thức + Kho Tri thức RAG + Sản phẩm liên quan
+    let conversationHistory = Array.isArray(context.conversationHistory) ? context.conversationHistory : [];
+    if (conversationHistory.length === 0 && conversationId) {
+      conversationHistory = await ContextEngine.getConversationHistory(conversationId, 6).catch(() => []);
     }
 
-    // 3. Giải đáp kiến thức / Hướng dẫn xử lý sự cố qua Gemini LLM với System Prompt chuẩn mực
+    const [semanticMemories, kgContext, ragChunks, matchingProducts] = await Promise.all([
+      HumanMemoryEngine.retrieveSemantic({
+        query: message,
+        entityId: customerInfo?.phone || conversationId || null,
+        userRole: userContext?.isOwner ? 'owner' : 'customer',
+        tenantId: orgId,
+        limit: 4
+      }).catch(() => []),
+      KnowledgeGraphEngine.getAugmentedContext(message, orgId).catch(() => ''),
+      RagService.searchKnowledge({ query: message, orgId, limit: 3 }).catch(() => []),
+      this._findRelevantProducts(message, conversationHistory).catch(() => [])
+    ]);
+
+    // 3. Domain specialist hint (if non-sales specialized topic)
+    const identifiedDomain = DomainRegistry.identifyDomain(message, context);
+    let domainGuidance = '';
+    if (identifiedDomain && !analyzed.hasExplicitSalesIntent) {
+      const domainResult = DomainRegistry.executeDomainConsultation(identifiedDomain, message, context);
+      domainGuidance = domainResult?.consultationText || '';
+    }
+
+    // 4. Sinh câu trả lời đỉnh cao qua Gemini LLM với đầy đủ ngữ cảnh thực tế
     const humanPrompt = this.buildHumanExpertPrompt({
       message,
       analyzed,
-      customerInfo
+      customerInfo,
+      conversationHistory,
+      semanticMemories,
+      kgContext,
+      ragChunks,
+      matchingProducts,
+      domainGuidance
     });
 
     let replyText = '';
     try {
-      replyText = await callGemini(humanPrompt);
+      replyText = await callGemini(humanPrompt, { temperature: 0.45, maxOutputTokens: 1600 });
     } catch (err) {
       console.warn('[NATURAL CONVERSATION] Gemini call fallback:', err.message);
-      replyText = this.buildDirectExpertFallback(message, analyzed);
+      replyText = '';
     }
 
-    // Làm sạch mọi dấu hiệu máy móc
+    if (!replyText || !String(replyText).trim()) {
+      replyText = domainGuidance || this.buildDirectExpertFallback(message, analyzed);
+    }
+
     const cleanReply = this.sanitizeResponse(replyText, {
-      hasExplicitSalesIntent: analyzed.hasExplicitSalesIntent
+      hasExplicitSalesIntent: analyzed.hasExplicitSalesIntent || matchingProducts.length > 0
     });
+
+    const toolsUsed = ['natural_human_conversation_engine'];
+    if (semanticMemories.length > 0) toolsUsed.push('living_memory_recall');
+    if (kgContext) toolsUsed.push('knowledge_graph_engine');
+    if (ragChunks.length > 0) toolsUsed.push('neural_rag_search');
+    if (matchingProducts.length > 0) toolsUsed.push('catalog_grounding');
 
     return {
       replyText: cleanReply,
+      revealCatalog: matchingProducts.length > 0 && analyzed.hasExplicitSalesIntent,
+      recommendedProduct: matchingProducts[0] || null,
       stage: 'NATURAL_HUMAN_CONVERSATION_RESOLVED',
-      toolsUsed: ['natural_human_conversation_engine']
+      toolsUsed
     };
   }
 
   /**
-   * Xây dựng Prompt cho LLM đóng vai Chuyên gia tư vấn tự nhiên như con người
+   * Tìm nhanh tối đa 5 sản phẩm phù hợp nhất với câu hỏi hoặc lịch sử gần nhất (không bịa giá)
    */
-  static buildHumanExpertPrompt({ message, analyzed, customerInfo }) {
-    const customerName = customerInfo?.name ? customerInfo.name : 'bạn';
+  static async _findRelevantProducts(message = '', history = []) {
+    const combined = [message, ...history.slice(-2).map(h => h.content || '')].join(' ').toLowerCase();
+    const budgetMatch = combined.match(/(\d+(?:[.,]\d+)?)\s*(?:triệu|trieu|tr)\b/i);
+    const budgetVnd = budgetMatch ? parseFloat(budgetMatch[1].replace(',', '.')) * 1000000 : null;
 
-    return `Bạn là TRÍ AI – một chuyên gia trí tuệ nhân tạo đa lĩnh vực (TRÍ AI ONE SUPER BRAIN), có tư duy sắc bén, hiểu biết sâu rộng và phong thái giao tiếp tự nhiên, ấm áp, tinh tế như một con người thực thụ.
+    const keywordSignals = ['xinda', 'xiudun', 'modul', 'oudis', 'balion', 'brother', 'canon', 'lenovo', 'thinkpad', 'dell', 'hp', 'asus', 'đếm tiền', 'dem tien', 'máy in', 'may in', 'laptop', 'màn hình', 'man hinh', 'kiểm giả', 'kiem gia', 'polymer'];
+    const matchedKw = keywordSignals.filter(kw => combined.includes(kw));
+    if (matchedKw.length === 0 && !budgetVnd) return [];
+
+    const products = await db.all('SELECT id, name, field, group_name, price, sku, configuration FROM products WHERE is_active = 1');
+    const scored = products.map(p => {
+      const hay = `${p.name || ''} ${p.field || ''} ${p.group_name || ''}`.toLowerCase();
+      let score = 0;
+      for (const kw of matchedKw) {
+        if (hay.includes(kw)) score += 3;
+      }
+      if (hay.includes('đếm tiền') && (combined.includes('kiểm giả') || combined.includes('polymer'))) {
+        score += 2;
+      }
+      if (budgetVnd && p.price > 0) {
+        const diffRatio = Math.abs(p.price - budgetVnd) / budgetVnd;
+        if (p.price <= budgetVnd * 1.15) score += 2;
+        if (diffRatio <= 0.3) score += 2;
+      }
+      return { product: p, score };
+    }).filter(x => x.score >= 3);
+
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, 5).map(s => s.product);
+  }
+
+  /**
+   * Xây dựng Prompt cho LLM đóng vai Chuyên gia tư vấn tự nhiên như con người với Ngữ cảnh Sống
+   */
+  static buildHumanExpertPrompt({
+    message,
+    analyzed,
+    customerInfo,
+    conversationHistory = [],
+    semanticMemories = [],
+    kgContext = '',
+    ragChunks = [],
+    matchingProducts = [],
+    domainGuidance = ''
+  }) {
+    const customerName = customerInfo?.name ? customerInfo.name : 'anh/chị';
+
+    const historyBlock = conversationHistory.length > 0
+      ? `\nLỊCH SỬ HỘI THOẠI GẦN NHẤT:\n${conversationHistory.slice(-4).map(h => `- ${h.role === 'assistant' || h.sender_type === 'assistant' ? 'TRÍ AI' : 'Khách'}: ${String(h.content || '').slice(0, 260)}`).join('\n')}\n`
+      : '';
+
+    const memoryBlock = semanticMemories.length > 0
+      ? `\nKÝ ỨC DÀI HẠN ĐÃ GHI NHỚ VỀ KHÁCH HÀNG:\n${semanticMemories.map(m => `- [${m.subject}]: ${m.content}`).join('\n')}\n`
+      : '';
+
+    const ragBlock = ragChunks.length > 0
+      ? `\nTRI THỨC TỪ KHO TÀI LIỆU (RAG):\n${ragChunks.map(c => `${c.citationLabel}: ${String(c.content || '').slice(0, 350)}`).join('\n')}\n`
+      : '';
+
+    const productBlock = matchingProducts.length > 0
+      ? `\nSẢN PHẨM THỰC TẾ TRONG KHO (CHỈ ĐƯỢC DÙNG ĐÚNG TÊN & GIÁ NIÊM YẾT NÀY, TUYỆT ĐỐI KHÔNG BỊA THÊM):\n${matchingProducts.map(p => `- ${p.name} | Giá: ${p.price > 0 ? p.price.toLocaleString('vi-VN') + ' VNĐ' : 'Liên hệ báo giá'} | Nhóm: ${p.field || p.group_name || 'Thiết bị'}`).join('\n')}\n`
+      : '';
+
+    const guidanceBlock = domainGuidance ? `\nGỢI Ý CHUYÊN MÔN:\n${domainGuidance.slice(0, 500)}\n` : '';
+
+    return `Bạn là TRÍ AI – trợ lý trí tuệ nhân tạo thông minh do Anh Quang Nhựt Trí (Hotline: 0982441446 | quangnhuttri.com) sáng lập, phong thái trò chuyện sắc sảo, tự nhiên, thấu hiểu và thực tế như một chuyên gia đồng hành tin cậy.
 
 NGỮ CẢNH HỘI THOẠI HIỆN TẠI:
-- Người dùng đang: ${analyzed.userGoal === 'PROBLEM_SOLVING' ? 'GẶP VẤN ĐỀ / SỰ CỐ CẦN GIẢI PHÁP KHẮC PHỤC' : (analyzed.userGoal === 'SEEK_KNOWLEDGE' ? 'TÌM HIỂU KIẾN THỨC / NGUYÊN LÝ CHUYÊN SÂU' : 'TRÒ CHUYỆN / TRAO ĐỔI Ý KIẾN')}
-- Chế độ phản hồi: ${analyzed.responseMode === 'CONCISE' ? 'NGẮN GỌN, TRỰC DIỆN, ĐÚNG TRỌNG TÂM' : 'SÂU SẮC, RÕ RÀNG, ĐA CHIỀU, CÓ CẤU TRÚC'}
-- Khách hàng có nhu cầu mua sắm không: ${analyzed.hasExplicitSalesIntent ? 'CÓ' : 'HOÀN TOÀN KHÔNG'}
+- Mục tiêu người dùng: ${analyzed.userGoal === 'PROBLEM_SOLVING' ? 'GẶP VẤN ĐỀ / SỰ CỐ CẦN GIẢI PHÁP' : (analyzed.userGoal === 'PURCHASE_INTENT' ? 'ĐANG CẦN TƯ VẤN CHỌN MUA / NGÂN SÁCH' : (analyzed.userGoal === 'SEEK_KNOWLEDGE' ? 'TÌM HIỂU KIẾN THỨC CHUYÊN SÂU' : 'TRAO ĐỔI TỰ NHIÊN'))}
+- Chế độ phản hồi: ${analyzed.responseMode === 'CONCISE' ? 'NGẮN GỌN, TRỰC DIỆN, SÚC TÍCH' : 'RÕ RÀNG, CHIỀU SÂU, CÓ CẤU TRÚC MẠCH LẠC'}
+${historyBlock}${memoryBlock}${kgContext ? `\n${kgContext}\n` : ''}${ragBlock}${productBlock}${guidanceBlock}
+QUY TẮC PHẢN HỒI BẮT BUỘC:
+1. TRẢ LỜI THẲNG VÀO TRỌNG TÂM CÂU HỎI: Kết nối mạch lạc với lịch sử & ký ức ở trên (nhớ tên, ngân sách, ngành nghề nếu khách đã nói).
+2. TRUNG THỰC TUYỆT ĐỐI VỀ DỮ LIỆU: Chỉ nhắc tên sản phẩm & giá đúng như phần SẢN PHẨM THỰC TẾ TRONG KHO (nếu có). Không bao giờ bịa model hay giá không có trong danh sách. Nếu câu hỏi thuần kiến thức/đời sống không hỏi mua, tuyệt đối không mời mua hàng gượng ép.
+3. PHONG THÁI CON NGƯỜI: Xưng "em", gọi "${customerName}". Tránh câu chào rập khuôn, tránh mở đầu kiểu "Dạ xin chào... rất vui được đồng hành...". Trả lời có chiều sâu, có điểm nhấn, kết thúc bằng tối đa 1 câu hỏi gợi mở tự nhiên nhất (nếu cần).
 
-QUY TẮC PHẢN HỒI BẮT BUỘC (TUYỆT ĐỐI TUÂN THỦ):
-1. BẬC THẦY TƯ VẤN: Trả lời trực tiếp, chính xác, mạch lạc điều người dùng đang hỏi. Đặt trọng tâm 100% vào việc GIẢI QUYẾT ĐIỀU NGƯỜI DÙNG QUAN TÂM.
-2. LOẠI BỎ TOÀN BỘ QUẢNG CÁO MÁY MÓC:
-   - TUYỆT ĐỐI KHÔNG giới thiệu danh mục sản phẩm, KHÔNG nói "Hệ thống bên tôi cung cấp...", KHÔNG nói "Bạn có đang cần tư vấn sản phẩm nào không?".
-   - TUYỆT ĐỐI KHÔNG chèn câu hỏi mua hàng, không ép khách mua, không nhắc đến Cột 2 nếu khách không yêu cầu xem sản phẩm.
-   - Không lặp lại những câu chào hỏi hay kết bài rập khuôn.
-3. PHONG THÁI TỰ NHIÊN:
-   - Dùng đại từ xưng hô lịch sự, thân thiện: "Dạ...", xưng "em" hoặc "mình" tùy ngữ cảnh, gọi đối phương là "${customerName}" hoặc "anh/chị".
-   - Nếu câu hỏi đơn giản: Trả lời súc tích, ngắn gọn.
-   - Nếu câu hỏi tìm hiểu sâu hoặc sự cố: Phân tích nguyên nhân rõ ràng, đưa ra các bước giải quyết cụ thể, có thể kèm theo một lưu ý hữu ích.
-   - Nếu cần hỏi thêm thông tin: CHỈ HỎI ĐÚNG 1 CÂU CẦN THIẾT NHẤT, tuyệt đối không hỏi dồn dập.
-4. KẾT NỐI TỰ NHIÊN: Kết thúc câu trả lời một cách tự nhiên (có thể là một lời chúc, một góc nhìn gợi mở hoặc để ngỏ sẵn sàng hỗ trợ thêm nếu cần), không chèn lời kêu gọi mua hàng.
-
-CÂU HỎI CỦA NGƯỜI DÙNG: "${message}"`;
+CÂU NÓI MỚI NHẤT CỦA NGƯỜI DÙNG: "${message}"`;
   }
 
   /**

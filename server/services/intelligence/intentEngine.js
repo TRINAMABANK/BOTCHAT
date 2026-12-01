@@ -696,8 +696,16 @@ export class IntentEngine {
       };
     }
 
-    // Check Customer Self-Introduction (Khai báo tên / Cách xưng hô)
-    if (slots.isNameDeclaration && slots.customerName && !slots.productName && !slots.isShortQuotationRequest) {
+    // Check Customer Self-Introduction (Khai báo tên / Cách xưng hô — only if pure intro without product/sales/task intent)
+    const hasEmbeddedTaskOrProduct = Boolean(
+      slots.productName ||
+      slots.brand ||
+      slots.categoryDomain ||
+      slots.budgetMax ||
+      slots.isShortQuotationRequest ||
+      /(?:mua|tư vấn|báo giá|giá|hỏi|cần|muốn|lỗi|sửa|đếm tiền|máy in|laptop)/i.test(norm)
+    );
+    if (slots.isNameDeclaration && slots.customerName && !hasEmbeddedTaskOrProduct) {
       return {
         primaryIntent: 'CUSTOMER_INTRODUCTION',
         intentGroup: INTENT_GROUPS.GENERAL_CHAT,
@@ -1313,9 +1321,16 @@ export class IntentEngine {
       };
     }
 
-    const isBuyingVerb = !isWeatherInq && !isRaincoatOrUmbrellaAdvice && !isRepairInq && !isMaintenanceInq && !isCustomerSelling && /\b(?:mua|cần\s+mua|muốn\s+mua|đặt\s+mua|tìm\s+mua|chọn\s+mua|mua\s+ngay|đáng\s+mua)\b/i.test(normMasked);
+    const isBuyingVerb = !isWeatherInq && !isRaincoatOrUmbrellaAdvice && !isRepairInq && !isMaintenanceInq && !isCustomerSelling && /\b(?:mua|cần\s+mua|muốn\s+mua|đặt\s+mua|tìm\s+mua|chọn\s+mua|mua\s+ngay|đáng\s+mua|chọn\s+dòng|nâng\s+ngân\s+sách)\b/i.test(normMasked);
 
-    const isSalesKeywords = !isWeatherInq && !isRaincoatOrUmbrellaAdvice && !isCasualDrink && !isRepairInq && !isMaintenanceInq && !isCustomerSelling && (isBuyingVerb || isSellingVerb || /(?:sản phẩm|san pham|laptop|máy in|may in|máy scan|may scan|trà|cà phê|nước hoa|màn hình|tivi|tai nghe|bột matcha|cpu|tablet|chuột|bàn phím)/i.test(normMasked));
+    const isSalesKeywords = !isWeatherInq && !isRaincoatOrUmbrellaAdvice && !isCasualDrink && !isRepairInq && !isMaintenanceInq && !isCustomerSelling && (
+      isBuyingVerb ||
+      isSellingVerb ||
+      Boolean(slots.brand) ||
+      Boolean(slots.categoryDomain) ||
+      (Boolean(slots.budgetMax) && /(?:chọn|chon|dòng|dong|loại|loai|máy|may|tư vấn|tu van|cao cấp|cao cap)/i.test(normMasked)) ||
+      /(?:sản phẩm|san pham|laptop|máy in|may in|máy scan|may scan|máy đếm tiền|may dem tien|kiểm giả|kiem gia|tiền giả|tien gia|xinda|xiudun|modul|oudis|balion|trà|cà phê|nước hoa|màn hình|tivi|tai nghe|bột matcha|cpu|tablet|chuột|bàn phím)/i.test(normMasked)
+    );
 
     if ((isSalesKeywords || slots.productName) && !isWeatherInq && !isRaincoatOrUmbrellaAdvice && !isCasualDrink && !isRepairInq && !isMaintenanceInq && !isCustomerSelling) {
       return {
@@ -1506,8 +1521,19 @@ export class IntentEngine {
     const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|báo giá|giá của|hỏi mua|mua sắm)\b/i.test(normText);
 
     const isNonProductPhrase = isWeatherCandidate || isFinanceCandidate || isCasualDrink || isRepairCandidate || isMaintenanceCandidate || isSellingCandidate || NON_PRODUCT_TERMS.test(unaccentedClean) || (!hasProductSignal && !hasExplicitBuyOrQuote);
-    // If it has non-product terms, name declaration, or broad category, resolvedProductName MUST be null!
-    let resolvedProductName = (isNonProductPhrase || isBroadCategory || (isNameDeclaration && !extractedModelCode)) && !extractedModelCode ? null : (cleanedQuery || null);
+    // Preserve product/brand/category when customer also declares their name in the same sentence
+    let resolvedProductName = null;
+    if (!isNonProductPhrase && !isBroadCategory) {
+      if (extractedModelCode) {
+        resolvedProductName = cleanedQuery || extractedModelCode;
+      } else if (isNameDeclaration) {
+        resolvedProductName = (matchedBrand || categoryDomainName)
+          ? [categoryDomainName, matchedBrand].filter(Boolean).join(' ')
+          : null;
+      } else {
+        resolvedProductName = cleanedQuery || null;
+      }
+    }
 
     // Context continuity: If quotation request without explicit product, inherit active product
     const convId = context.conversationId || context.conversation_id;

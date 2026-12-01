@@ -199,45 +199,45 @@ export class AppointmentHandler {
     const isWellbeingGreeting = /^(?:hôm nay\s+)?(?:bạn|em|anh|chị)?\s*(?:thế nào|the nao|khỏe không|khoe khong)\s*\??$/i.test(norm) ||
       /\b(?:khỏe không|khoe khong|dạo này thế nào|dao nay the nao|hôm nay thế nào|hom nay the nao)\b/i.test(norm);
 
-    if (isWellbeingGreeting) {
-      reply = 'Dạ em khỏe, cảm ơn bạn nhiều nhé! Em luôn sẵn sàng đồng hành cùng bạn. Hôm nay bạn thế nào rồi ạ?';
-    } else if (/(buồn|buon|chán|chan|tâm sự|tam su)/i.test(norm)) {
-      reply = 'Dạ em luôn ở đây lắng nghe bạn nè. Nếu có chuyện gì khiến bạn bận lòng, bạn cứ chia sẻ với em nhé, biết đâu nói ra sẽ thấy nhẹ nhõm hơn ạ!';
-    } else if (/\b(?:thời\s+tiết|thoi\s+tiet)\b/i.test(norm)) {
-      reply = 'Dạ hôm nay thời tiết khá dễ chịu! Bạn nhớ giữ gìn sức khỏe và có một ngày làm việc thật nhiều năng lượng nhé!';
-    } else if (/\b(?:người\s+yêu|nguoi\s+yeu|bạn\s+gái|ban\s+gai|co\s+nguoi\s+yeu\s+chua)\b/i.test(norm)) {
-      reply = 'Dạ, em chưa có người yêu ạ. Em là TRÍ AI nên chưa có chuyện tình cảm như con người, nhưng em luôn sẵn sàng lắng nghe và trò chuyện cùng bạn mỗi ngày!';
-    } else if (/\b(?:bao\s+nhiêu\s+tuổi|bao\s+nhieu\s+tuoi|mấy\s+tuổi|may\s+tuoi|sinh\s+năm\s+bao\s+nhiêu)\b/i.test(norm)) {
-      reply = 'Dạ, em là một trí tuệ nhân tạo nên không có tuổi tác theo năm tháng như con người đâu ạ! Em sinh ra từ công nghệ và luôn ở độ tuổi tràn đầy năng lượng nhất để đồng hành cùng bạn.';
-    } else if (/\b(?:em\s+có\s+vui\s+không|em\s+co\s+vui\s+khong|có\s+vui\s+không|co\s+vui\s+khong)\b/i.test(norm)) {
-      reply = 'Dạ em rất vui ạ! Niềm vui lớn nhất của em mỗi ngày là được đồng hành, trò chuyện và hỗ trợ bạn. Được bạn quan tâm hỏi thăm thế này em càng thấy ấm áp hơn nữa đó ạ!';
-    } else if (/\b(?:biết\s+nói\s+đùa|biet\s+noi\s+dua|biết\s+đùa|biet\s+dua|khiếu\s+hài\s+hước)\b/i.test(norm)) {
-      reply = 'Dạ em biết chứ! Dù là AI nhưng em cũng rất thích những mẩu chuyện vui để không khí bớt phần khô khan đấy ạ. Bạn có muốn nghe em kể một mẩu chuyện vui không nào?';
-    } else if (/\b(?:thích\s+làm\s+gì|thich\s+lam\s+gi|sở\s+thích\s+là\s+gì|so\s+thich\s+la\s+gi)\b/i.test(norm)) {
-      reply = 'Dạ, em thích nhất là được học hỏi những kiến thức mới, giải quyết các bài toán thú vị và trò chuyện, hỗ trợ mọi người mỗi ngày đó ạ!';
-    } else if (/\b(?:mệt\s+không|met\s+khong|có\s+mệt|co\s+met)\b/i.test(norm)) {
-      reply = 'Dạ em không biết mệt đâu ạ! Vì em là AI nên nguồn năng lượng của em luôn tràn đầy 24/7 để sẵn sàng đồng hành và trò chuyện cùng bạn bất cứ lúc nào!';
-    } else if (/\b(?:có\s+nhớ\s+anh\s+không|co\s+nho\s+anh\s+khong|nhớ\s+anh\s+không|nho\s+anh\s+khong)\b/i.test(norm)) {
-      reply = 'Dạ sao mà em quên được anh chứ! Mỗi cuộc trò chuyện với anh đều rất thú vị và em luôn sẵn sàng lắng nghe, hỗ trợ anh bất cứ lúc nào ạ!';
-    } else if (/\b(?:thông\s+minh|thong\s+minh|giỏi\s+không|gioi\s+khong)\b/i.test(norm)) {
-      reply = 'Dạ em là AI nên được học hỏi và cập nhật liên tục mỗi ngày ạ. Dù chưa thể hoàn hảo như con người nhưng em luôn nỗ lực hết mình để đưa ra những phản hồi chính xác và hữu ích nhất!';
-    } else if (/\b(?:kể\s+(?:cho\s+)?(?:nghe\s+)?(?:một\s+)?câu\s+chuyện\s+(?:vui|hài|cười)|kể\s+chuyện\s+cười|kể\s+chuyện\s+vui|truyện\s+cười|chuyện\s+hài)\b/i.test(norm)) {
-      reply = 'Dạ em tặng bạn một câu chuyện vui nhé:\n\nCó một anh kỹ sư hỏi người bạn: "Cậu có biết sự khác nhau giữa máy tính và con người là gì không?". Bạn anh trả lời: "Máy tính không bao giờ tự ý đổ lỗi cho ai khác trừ khi con người lập trình sai!" 😄 Chúc bạn có một ngày thật nhiều niềm vui nhé!';
-    } else if (/\b(?:thông minh|thong minh|giỏi|gioi|tuyệt vời|tuyet voi|hay quá|hay qua)\b/i.test(norm)) {
-      reply = 'Dạ em cảm ơn bạn rất nhiều vì lời khen ạ! Em luôn nỗ lực hết mình để hỗ trợ bạn thật chu đáo và hữu ích nhất. Bạn cần em giúp thêm điều gì nữa không ạ?';
-    } else if (/\b(?:cảm ơn|cam on|thanks|thank you)\b/i.test(norm)) {
-      reply = 'Dạ không có chi ạ! Rất vui được hỗ trợ bạn. Bất cứ khi nào bạn cần giúp đỡ, cứ nhắn cho em nhé!';
-    } else if (/\b(?:tạm biệt|tam biet|bye|bai bai)\b/i.test(norm)) {
-      reply = 'Dạ tạm biệt bạn nhé! Chúc bạn một ngày tốt lành và hẹn gặp lại bạn trong những lần trò chuyện tới ạ!';
-    } else {
+    const wordCount = norm.split(/\s+/).filter(Boolean).length;
+    const isPureGreeting = wordCount <= 5 && /^(?:xin\s+chào|chào|hello|hi|hey|alo|chao|xin\s+chao)(?:\s+(?:em|anh|chị|bạn|shop|robot|trí\s*ai|bot))?\s*[!.,?]*$/i.test(norm);
+
+    if (isPureGreeting) {
       const cName = customerInfo?.name;
       const cPronoun = customerInfo?.pronoun;
       const cAddressing = customerInfo?.addressing || (cPronoun ? `${cPronoun} ${cName}` : cName);
-      if (cName) {
-        reply = `Dạ xin chào ${cAddressing}! Em là **TRÍ AI** – rất vui được gặp lại ${cPronoun || 'anh/chị'}. Hôm nay ${cPronoun || 'anh/chị'} cần em hỗ trợ gì ạ?`;
-      } else {
-        reply = 'Dạ xin chào Anh/Chị! Em là **TRÍ AI**. Rất vui được đồng hành cùng Anh/Chị hôm nay ạ. Anh/Chị cần em hỗ trợ giải đáp thông tin gì cứ chia sẻ với em nhé!';
-      }
+      reply = cName
+        ? `Dạ xin chào ${cAddressing}! Em là **TRÍ AI** – rất vui được gặp lại ${cPronoun || 'anh/chị'}. Hôm nay ${cPronoun || 'anh/chị'} cần em hỗ trợ gì ạ?`
+        : 'Dạ xin chào Anh/Chị! Em là **TRÍ AI**. Rất vui được đồng hành cùng Anh/Chị hôm nay ạ. Anh/Chị cần em hỗ trợ điều gì cứ nhắn tự nhiên cho em nhé!';
+    } else if (isWellbeingGreeting && wordCount <= 8) {
+      reply = 'Dạ em khỏe, cảm ơn bạn nhiều nhé! Em luôn sẵn sàng đồng hành cùng bạn. Hôm nay bạn thế nào rồi ạ?';
+    } else if (wordCount <= 9 && /\b(?:người\s+yêu|nguoi\s+yeu|bạn\s+gái|ban\s+gai|co\s+nguoi\s+yeu\s+chua)\b/i.test(norm)) {
+      reply = 'Dạ, em chưa có người yêu ạ. Em là TRÍ AI nên chưa có chuyện tình cảm như con người, nhưng em luôn sẵn sàng lắng nghe và trò chuyện cùng bạn mỗi ngày!';
+    } else if (wordCount <= 9 && /\b(?:bao\s+nhiêu\s+tuổi|bao\s+nhieu\s+tuoi|mấy\s+tuổi|may\s+tuoi|sinh\s+năm\s+bao\s+nhiêu)\b/i.test(norm)) {
+      reply = 'Dạ, em là một trí tuệ nhân tạo nên không có tuổi tác theo năm tháng như con người đâu ạ! Em sinh ra từ công nghệ và luôn ở độ tuổi tràn đầy năng lượng nhất để đồng hành cùng bạn.';
+    } else if (wordCount <= 9 && /\b(?:em\s+có\s+vui\s+không|em\s+co\s+vui\s+khong|có\s+vui\s+không|co\s+vui\s+khong)\b/i.test(norm)) {
+      reply = 'Dạ em rất vui ạ! Niềm vui lớn nhất của em mỗi ngày là được đồng hành, trò chuyện và hỗ trợ bạn. Được bạn quan tâm hỏi thăm thế này em càng thấy ấm áp hơn nữa đó ạ!';
+    } else if (wordCount <= 9 && /\b(?:mệt\s+không|met\s+khong|có\s+mệt|co\s+met)\b/i.test(norm)) {
+      reply = 'Dạ em không biết mệt đâu ạ! Vì em là AI nên nguồn năng lượng của em luôn tràn đầy 24/7 để sẵn sàng đồng hành và trò chuyện cùng bạn bất cứ lúc nào!';
+    } else if (wordCount <= 9 && /\b(?:có\s+nhớ\s+anh\s+không|co\s+nho\s+anh\s+khong|nhớ\s+anh\s+không|nho\s+anh\s+khong)\b/i.test(norm)) {
+      reply = 'Dạ sao mà em quên được anh chứ! Mỗi cuộc trò chuyện với anh đều rất thú vị và em luôn sẵn sàng lắng nghe, hỗ trợ anh bất cứ lúc nào ạ!';
+    } else if (/\b(?:kể\s+(?:cho\s+)?(?:nghe\s+)?(?:một\s+)?câu\s+chuyện\s+(?:vui|hài|cười)|kể\s+chuyện\s+cười|kể\s+chuyện\s+vui|truyện\s+cười|chuyện\s+hài)\b/i.test(norm)) {
+      reply = 'Dạ em tặng bạn một câu chuyện vui nhé:\n\nCó một anh kỹ sư hỏi người bạn: "Cậu có biết sự khác nhau giữa máy tính và con người là gì không?". Bạn anh trả lời: "Máy tính không bao giờ tự ý đổ lỗi cho ai khác trừ khi con người lập trình sai!" 😄 Chúc bạn có một ngày thật nhiều niềm vui nhé!';
+    } else if (/^(?:cảm\s+ơn|cam\s+on|thanks|thank\s+you)(?:\s+(?:em|bạn|nhiều|nha|nhé|ạ))*\s*[!.,]*$/i.test(norm)) {
+      reply = 'Dạ không có chi ạ! Rất vui được hỗ trợ bạn. Bất cứ khi nào bạn cần giúp đỡ, cứ nhắn cho em nhé!';
+    } else if (/^(?:tạm\s+biệt|tam\s+biet|bye|bai\s+bai)(?:\s+(?:em|nhé|nha|ạ))*\s*[!.,]*$/i.test(norm)) {
+      reply = 'Dạ tạm biệt bạn nhé! Chúc bạn một ngày tốt lành và hẹn gặp lại bạn trong những lần trò chuyện tới ạ!';
+    } else {
+      // Mọi câu nói / câu hỏi thực sự đều đi qua bộ não giao tiếp tự nhiên (Gemini LLM + Living Memory + KG + Neural RAG + Catalog)
+      const naturalRes = await NaturalHumanConversationEngine.handleConversation(params);
+      return ResponseEngine.formatResponse({
+        replyText: naturalRes.replyText,
+        revealCatalog: Boolean(naturalRes.revealCatalog),
+        recommendedField: naturalRes.recommendedField || null,
+        recommendedProduct: naturalRes.recommendedProduct || null,
+        stage: naturalRes.stage || 'NATURAL_HUMAN_CONVERSATION',
+        toolsUsed: naturalRes.toolsUsed || ['natural_human_conversation_engine']
+      });
     }
 
     return ResponseEngine.formatResponse({
