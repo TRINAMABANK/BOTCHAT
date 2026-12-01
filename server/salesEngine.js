@@ -1816,7 +1816,11 @@ function detectMissingProductInquiry(message, normMessage, matchedProducts, matc
     'ban ghe', 'ban lam viec', 'ban giam doc', 'ban hop', 'ban van phong', 'ghe'
   ];
   if (productDeviceKeywords.some((k) => clean.includes(k))) {
-    return formatMissingProductName(coreQuery || message.trim(), contextField);
+    let targetPhrase = (coreQuery || message.trim())
+      .replace(/^.*?\b(?:cần\s+tư\s+vấn|muốn\s+tư\s+vấn|tư\s+vấn|tìm\s+hiểu|hỏi\s+về|chọn\s+dòng|chọn\s+loại)\s+/i, '')
+      .replace(/\s+(?:tầm|khoảng|dưới|trên|ngân\s+sách|cao\s+cấp).*$/i, '')
+      .trim();
+    return formatMissingProductName(targetPhrase || coreQuery || message.trim(), contextField);
   }
 
   if (coreQuery && typeof coreQuery === 'string' && coreQuery.trim().length >= 2) {

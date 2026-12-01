@@ -1955,14 +1955,15 @@ export class CentralBrainService {
     let preloadedRagChunks = [];
     let shouldConsultKnowledge = Boolean(isDocExplicitQuery);
 
-    const hasProductSlot = Boolean(slots.productName || slots.brand || slots.modelCode || slots.categoryDomain);
-    const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|hỏi mua|mua sắm|báo giá|bao gia|so sánh.*(?:máy|laptop|sản phẩm|thiết bị)|tư vấn mua)\b/i.test(trimmedMsg);
+    const hasProductSlot = Boolean(slots.productName || slots.brand || slots.modelCode || slots.categoryDomain || slots.budgetMax);
+    const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|hỏi mua|mua sắm|báo giá|bao gia|so sánh.*(?:máy|laptop|sản phẩm|thiết bị)|tư vấn mua|nâng ngân sách|ngân sách\s*\d+|chọn dòng|chọn loại|kiểm giả|máy đếm tiền)/i.test(trimmedMsg);
     const isPolicyOrFeeDoc = /(?:phụ cấp|công tác phí|khen thưởng|quy chế|nội quy|chính sách|học phí|tiền phạt|thủ tục)\b/i.test(trimmedMsg);
 
     const isSalesPurchaseQuery = !isPolicyOrFeeDoc && Boolean(
       hasExplicitBuyOrQuote ||
       (hasProductSlot && (
         intentResult?.flags?.isSales ||
+        intentResult?.primaryIntent === 'SALES_CONSULTATION' ||
         intentResult?.primaryIntent === 'PRODUCT_PURCHASE' ||
         intentResult?.primaryIntent === 'FORMAL_QUOTATION' ||
         intentResult?.primaryIntent === 'PRICE_INQUIRY' ||

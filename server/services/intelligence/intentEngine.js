@@ -142,7 +142,7 @@ export const DOMAIN_CATEGORIES = {
   BANK_EQUIPMENT: {
     id: 'BANK_EQUIPMENT',
     name: 'Thiết bị ngân hàng & Máy đếm tiền',
-    keywords: ['may dem tien', 'máy đếm tiền', 'dem tien', 'đếm tiền', 'phan loai tien', 'may bo tien', 'dong chung tu', 'ket sat', 'julong', 'lidix', 'xinda', 'xiudun']
+    keywords: ['may dem tien', 'máy đếm tiền', 'dem tien', 'đếm tiền', 'phan loai tien', 'may bo tien', 'dong chung tu', 'ket sat', 'julong', 'lidix', 'xinda', 'xiudun', 'modul', 'oudis', 'kiem gia', 'kiểm giả', 'tien gia', 'tiền giả']
   },
   TEA: {
     id: 'TEA',
