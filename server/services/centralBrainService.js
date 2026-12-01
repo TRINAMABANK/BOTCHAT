@@ -66,6 +66,7 @@ import { FederatedSwarmLearningEngine } from './intelligence/federatedSwarmLearn
 import { SwarmTaskOrchestrator } from './intelligence/swarmTaskOrchestrator.js';
 import { EmbodiedRoboticsController } from './intelligence/embodiedRoboticsController.js';
 import { AutonomousAssemblyLineDaemon } from './intelligence/autonomousAssemblyLineDaemon.js';
+import { LivingMemoryConsolidator } from './intelligence/livingMemoryConsolidator.js';
 
 /**
  * Clean unwanted search engine links and placeholder citation artifacts
@@ -444,6 +445,18 @@ export class CentralBrainService {
 
     if (res && res.reply && params.conversationId) {
       await this._persistAssistantMessage(params.conversationId, res.reply, res.recommendedProduct);
+
+      // Living Memory Consolidation Loop (Episodic + Semantic + Procedural + Vector)
+      await LivingMemoryConsolidator.consolidateTurn({
+        conversationId: params.conversationId,
+        orgId: params.orgId || 'org_default',
+        userId: params.userId || params.customerInfo?.phone || params.customerInfo?.id || 'usr_anonymous',
+        userMessage: msg,
+        assistantReply: res.reply,
+        stage: res.stage || 'GENERAL',
+        recommendedProduct: res.recommendedProduct || params.selectedProduct || null,
+        customerInfo: params.customerInfo || null
+      }).catch(() => {});
     }
 
     // Section VIII: Structured Routing Audit Log (Zero Sensitive Data)

@@ -166,11 +166,11 @@ export class UnifiedKnowledgePipelineService {
 
         try {
           const chunkHash = crypto.createHash('sha256').update(chunkText).digest('hex');
-          const embedding = RagService.computeSemanticEmbedding(chunkText, 128);
+          const { vector, dimensions } = await RagService.computeNeuralOrFallbackEmbedding(chunkText);
           await db.run(`
             INSERT OR REPLACE INTO ai_vector_embeddings (id, content_hash, chunk_id, embedding_json, dimensions, created_at)
-            VALUES (?, ?, ?, ?, 128, ?)
-          `, [`vec_${randomUUID().slice(0, 10)}`, chunkHash, chunkId, JSON.stringify(embedding), now]);
+            VALUES (?, ?, ?, ?, ?, ?)
+          `, [`vec_${randomUUID().slice(0, 10)}`, chunkHash, chunkId, JSON.stringify(vector), dimensions, now]);
         } catch {}
 
         chunksCreated.push(chunkId);

@@ -371,3 +371,110 @@ function heuristicProductAnalysis({ title, metaDesc, ogImage, text, sourceUrl })
     analyzed_by: 'Heuristic Smart Parser (Nhập API Key để mở khóa Gemini AI)'
   };
 }
+
+/**
+ * L2-normalize a numeric embedding vector in place / new array.
+ */
+export function l2NormalizeVector(vec = []) {
+  if (!Array.isArray(vec) || vec.length === 0) return [];
+  let sumSq = 0;
+  for (let i = 0; i < vec.length; i++) {
+    sumSq += vec[i] * vec[i];
+  }
+  const norm = Math.sqrt(sumSq) || 1.0;
+  return vec.map(v => Number((v / norm).toFixed(6)));
+}
+
+/**
+ * Resolve Gemini API Key from options or environment variables.
+ */
+function resolveGeminiKey(options = {}) {
+  const apiKey =
+    options.apiKey ||
+    process.env.GEMINI_API_KEY ||
+    process.env.GOOGLE_API_KEY;
+  if (!apiKey || apiKey.includes('your_') || apiKey.trim().length < 8) {
+    return null;
+  }
+  return apiKey.trim();
+}
+
+/**
+ * Generate a real neural embedding vector via Google Gemini Embedding API (gemini-embedding-001).
+ * Returns L2-normalized float[] or null if unavailable.
+ */
+export async function getGeminiEmbedding(text = '', options = {}) {
+  const apiKey = resolveGeminiKey(options);
+  const cleanText = String(text || '').trim();
+  if (!apiKey || !cleanText) return null;
+
+  const model = options.model || 'gemini-embedding-001';
+  const outputDimensionality = options.dimensions || 768;
+  const timeoutMs = options.timeoutMs || 4500;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:embedContent?key=${apiKey}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: `models/${model}`,
+        content: { parts: [{ text: cleanText.slice(0, 8000) }] },
+        outputDimensionality
+      })
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const values = data?.embedding?.values;
+    if (!Array.isArray(values) || values.length === 0) return null;
+    return l2NormalizeVector(values);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Generate batch neural embeddings via Gemini batchEmbedContents API.
+ * Returns array of L2-normalized float[] aligned with input texts, or null on failure.
+ */
+export async function getGeminiBatchEmbeddings(texts = [], options = {}) {
+  const apiKey = resolveGeminiKey(options);
+  if (!apiKey || !Array.isArray(texts) || texts.length === 0) return null;
+
+  const model = options.model || 'gemini-embedding-001';
+  const outputDimensionality = options.dimensions || 768;
+  const timeoutMs = options.timeoutMs || 15000;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:batchEmbedContents?key=${apiKey}`;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const requests = texts.map(t => ({
+      model: `models/${model}`,
+      content: { parts: [{ text: String(t || '').trim().slice(0, 8000) || ' ' }] },
+      outputDimensionality
+    }));
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({ requests })
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!Array.isArray(data?.embeddings) || data.embeddings.length !== texts.length) return null;
+    return data.embeddings.map(e => (Array.isArray(e?.values) ? l2NormalizeVector(e.values) : null));
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}

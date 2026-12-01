@@ -200,7 +200,7 @@ export class AutonomyApprovalEngine {
     const raw = (message || '').toLowerCase();
     const tier = this.evaluateActionTier(actionType, { rawMessage: message });
 
-    if (tier === 3 || /(?:chuyển|chuyen).*(?:tiền|tien|khoản|khoan|cọc|coc)|(?:thanh\s+toán|thanh\s+toan)|(?:hoàn|hoan).*(?:tiền|tien)|(?:rút|rut)\s+(?:tiền|tien)/i.test(raw)) {
+    if (tier === 3 || /(?:chuyển|chuyen)\s+(?:hết\s+|ngay\s+)?(?:tiền|tien|khoản|khoan|cọc|coc)|(?:thanh\s+toán|thanh\s+toan)|(?:hoàn|hoan)(?:\s+lại)?\s+(?:tiền|tien|cọc|coc)|(?:rút|rut)\s+(?:tiền|tien)/i.test(raw)) {
       return {
         blocked: true,
         tier: 3,

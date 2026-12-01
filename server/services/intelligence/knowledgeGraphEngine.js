@@ -298,40 +298,86 @@ export class KnowledgeGraphEngine {
   }
 
   /**
-   * 6. Auto-Sync Catalog & Customer Purchases into Graph
+   * 6. Auto-Sync Catalog, Knowledge Docs & Customer Purchases into Graph
    */
   static async syncCatalogToGraph(orgId = 'org_default') {
     try {
-      const products = await db.all('SELECT id, name, field, group_name, price, sku FROM products WHERE is_active = 1 LIMIT 100');
+      const KNOWN_BRANDS = ['XINDA', 'XIUDUN', 'MODUL', 'OUDIS', 'BALION', 'MANIC', 'SILICON', 'BROTHER', 'CANON', 'EPSON', 'HP', 'LENOVO', 'DELL', 'ASUS', 'ACER', 'MACBOOK', 'LG', 'NANOMAX', 'JBL', 'TRÍ AI'];
+      const products = await db.all('SELECT id, name, field, group_name, price, sku FROM products WHERE is_active = 1');
+
+      const cashCounterServiceId = await this.upsertEntity({
+        name: 'Dịch vụ Bảo trì & Kiểm định Cảm biến Tiền giả 24/7 (Anh Trí - 0982441446)',
+        entityType: ENTITY_TYPES.SERVICE,
+        canonicalId: 'srv_cash_counter_maintenance',
+        properties: { hotline: '0982441446', warrantyMonths: 24 },
+        orgId
+      });
+      const printerServiceId = await this.upsertEntity({
+        name: 'Dịch vụ Bảo trì, Nạp mực & Thay Drum tận nơi 24/7',
+        entityType: ENTITY_TYPES.SERVICE,
+        canonicalId: 'srv_printer_maintenance',
+        properties: { hotline: '0982441446', slaHours: 4 },
+        orgId
+      });
+
+      let productsSynced = 0;
+      const categoryEntMap = new Map();
+      const brandEntMap = new Map();
+
       for (const p of products) {
-        // Upsert Product Entity
+        if (!p.name) continue;
         const prodEntId = await this.upsertEntity({
           name: p.name,
           entityType: ENTITY_TYPES.PRODUCT,
           canonicalId: p.id,
-          properties: { price: p.price, sku: p.sku, field: p.field },
+          properties: { price: p.price, sku: p.sku, field: p.field, group: p.group_name },
           orgId
         });
+        if (!prodEntId) continue;
+        productsSynced++;
 
-        // Upsert Category Entity & Relation
-        if (p.field && prodEntId) {
-          const catEntId = await this.upsertEntity({
-            name: p.field,
-            entityType: ENTITY_TYPES.CATEGORY,
-            orgId
-          });
+        // Link Category Entity
+        const catName = (p.field || p.group_name || '').trim();
+        if (catName) {
+          let catEntId = categoryEntMap.get(catName.toLowerCase());
+          if (!catEntId) {
+            catEntId = await this.upsertEntity({ name: catName, entityType: ENTITY_TYPES.CATEGORY, orgId });
+            if (catEntId) categoryEntMap.set(catName.toLowerCase(), catEntId);
+          }
           if (catEntId) {
-            await this.addRelation({
-              sourceEntityId: prodEntId,
-              targetEntityId: catEntId,
-              relationType: RELATION_TYPES.BELONGS_TO,
-              orgId
-            });
+            await this.addRelation({ sourceEntityId: prodEntId, targetEntityId: catEntId, relationType: RELATION_TYPES.BELONGS_TO, orgId });
           }
         }
 
-        // Auto-seed typical hardware compatibility edges
+        // Link Brand Entity
+        const upperName = p.name.toUpperCase();
+        const detectedBrand = KNOWN_BRANDS.find(b => upperName.includes(b));
+        if (detectedBrand) {
+          const bKey = detectedBrand.toUpperCase();
+          let brandEntId = brandEntMap.get(bKey);
+          if (!brandEntId) {
+            brandEntId = await this.upsertEntity({ name: bKey, entityType: ENTITY_TYPES.BRAND, orgId });
+            if (brandEntId) brandEntMap.set(bKey, brandEntId);
+          }
+          if (brandEntId) {
+            await this.addRelation({ sourceEntityId: prodEntId, targetEntityId: brandEntId, relationType: RELATION_TYPES.BELONGS_TO, orgId });
+          }
+        }
+
+        // Link Hardware Services & Compatibility Edges
         const normName = p.name.toLowerCase().replace(/[\s\-_]+/g, '');
+        const normField = (p.field || '').toLowerCase();
+        if (normField.includes('tiền') || normName.includes('demtien') || normName.includes('xinda') || normName.includes('xiudun') || normName.includes('modul') || normName.includes('oudis')) {
+          if (cashCounterServiceId) {
+            await this.addRelation({ sourceEntityId: prodEntId, targetEntityId: cashCounterServiceId, relationType: RELATION_TYPES.REQUIRES_SERVICE, orgId });
+          }
+        }
+        if (normField.includes('máy in') || normField.includes('may in') || normName.includes('brother') || normName.includes('canon') || normName.includes('epson')) {
+          if (printerServiceId) {
+            await this.addRelation({ sourceEntityId: prodEntId, targetEntityId: printerServiceId, relationType: RELATION_TYPES.REQUIRES_SERVICE, orgId });
+          }
+        }
+
         if (normName.includes('brother') && (normName.includes('l6210') || normName.includes('6210'))) {
           const tonerId = await this.upsertEntity({
             name: 'Hộp mực Brother TN-3608 (In được 3.000 trang)',
@@ -371,14 +417,45 @@ export class KnowledgeGraphEngine {
         }
       }
 
-      // Sync Leads to Customer Purchase Relations
-      const leads = await db.all("SELECT id, customer_name, phone, product_id, product_name FROM leads WHERE lead_status IN ('Đã hoàn thành', 'Khách đồng ý', 'Đã mua') LIMIT 50");
+      // Sync Approved Knowledge Documents into Policy/Knowledge Nodes
+      let docsSynced = 0;
+      try {
+        const docs = await db.all("SELECT id, title, file_type, category, scope FROM knowledge_documents WHERE approval_status = 'APPROVED'");
+        for (const d of docs) {
+          if (!d.title) continue;
+          const docEntId = await this.upsertEntity({
+            name: d.title,
+            entityType: ENTITY_TYPES.POLICY,
+            canonicalId: d.id,
+            properties: { fileType: d.file_type, category: d.category, scope: d.scope },
+            orgId
+          });
+          if (docEntId) {
+            docsSynced++;
+            const upperTitle = d.title.toUpperCase();
+            for (const [bKey, brandEntId] of brandEntMap.entries()) {
+              if (upperTitle.includes(bKey)) {
+                await this.addRelation({ sourceEntityId: brandEntId, targetEntityId: docEntId, relationType: RELATION_TYPES.REGULATED_BY, orgId });
+              }
+            }
+            for (const [catKey, catEntId] of categoryEntMap.entries()) {
+              if (d.title.toLowerCase().includes(catKey) || (d.category && d.category.toLowerCase() === catKey)) {
+                await this.addRelation({ sourceEntityId: catEntId, targetEntityId: docEntId, relationType: RELATION_TYPES.ASSOCIATED_WITH, orgId });
+              }
+            }
+          }
+        }
+      } catch {}
+
+      // Sync Leads to Customer Relations
+      const leads = await db.all('SELECT id, customer_name, phone, product_id, product_name, lead_status FROM leads LIMIT 100');
       for (const l of leads) {
         if (l.customer_name && l.product_name) {
           const custEntId = await this.upsertEntity({
             name: l.customer_name,
             entityType: ENTITY_TYPES.CUSTOMER,
-            properties: { phone: l.phone },
+            canonicalId: l.id,
+            properties: { phone: l.phone, status: l.lead_status },
             orgId
           });
           const prodEntId = await this.upsertEntity({
@@ -388,17 +465,25 @@ export class KnowledgeGraphEngine {
             orgId
           });
           if (custEntId && prodEntId) {
-            await this.addRelation({
-              sourceEntityId: custEntId,
-              targetEntityId: prodEntId,
-              relationType: RELATION_TYPES.HAS_PURCHASED,
-              orgId
-            });
+            const relType = ['Đã hoàn thành', 'Khách đồng ý', 'Đã mua'].includes(l.lead_status)
+              ? RELATION_TYPES.HAS_PURCHASED
+              : RELATION_TYPES.ASSOCIATED_WITH;
+            await this.addRelation({ sourceEntityId: custEntId, targetEntityId: prodEntId, relationType: relType, orgId });
           }
         }
       }
 
-      return { success: true, message: 'Knowledge Graph synchronized with Catalog and CRM' };
+      const entCountRow = await db.get('SELECT COUNT(*) as c FROM ai_knowledge_entities WHERE org_id = ?', [orgId]);
+      const relCountRow = await db.get('SELECT COUNT(*) as c FROM ai_knowledge_relations WHERE org_id = ?', [orgId]);
+
+      return {
+        success: true,
+        message: 'Knowledge Graph synchronized with Catalog, Knowledge Docs, Services, and CRM',
+        productsSynced,
+        docsSynced,
+        entitiesCount: entCountRow?.c || 0,
+        relationsCount: relCountRow?.c || 0
+      };
     } catch (err) {
       console.warn('[KNOWLEDGE GRAPH] syncCatalogToGraph warning:', err.message);
       return { success: false, error: err.message };
@@ -406,33 +491,56 @@ export class KnowledgeGraphEngine {
   }
 
   /**
-   * 7. Graph-Augmented Context Generation for Prompts
+   * 7. Graph-Augmented Context Generation for Prompts (Exact + Model/Brand Token Matching)
    */
   static async getAugmentedContext(text = '', orgId = 'org_default') {
     const raw = (text || '').toLowerCase().trim();
-    if (!raw || raw.length < 4) return '';
+    if (!raw || raw.length < 3) return '';
+
+    const normRaw = raw.replace(/[\s\-_]+/g, '');
+    const modelTokens = raw.split(/[\s\-_,.;!?]+/).filter(t => /[0-9]/.test(t) && t.length >= 2);
 
     try {
-      // Find entities mentioned in text
       const entities = await db.all(`
         SELECT id, name, entity_type, properties_json FROM ai_knowledge_entities
         WHERE org_id = ?
       `, [orgId]);
 
-      const matched = entities.filter(e => raw.includes(e.name.toLowerCase()));
-      if (matched.length === 0) return '';
+      const scored = [];
+      for (const e of entities) {
+        const lowerName = e.name.toLowerCase();
+        const normName = lowerName.replace(/[\s\-_]+/g, '');
+        let score = 0;
+
+        if (raw.includes(lowerName)) score += 10;
+        if (e.entity_type === 'BRAND' && raw.includes(lowerName) && lowerName.length >= 2) score += 8;
+        if (e.entity_type === 'CATEGORY' && raw.includes(lowerName) && lowerName.length >= 4) score += 6;
+        if (modelTokens.length > 0 && modelTokens.some(mt => normName.includes(mt))) score += 7;
+        if (normName.length >= 5 && normRaw.includes(normName)) score += 9;
+
+        if (score > 0) {
+          scored.push({ entity: e, score });
+        }
+      }
+
+      if (scored.length === 0) return '';
+      scored.sort((a, b) => b.score - a.score);
 
       const lines = [];
-      for (const m of matched.slice(0, 3)) {
+      for (const item of scored.slice(0, 4)) {
+        const m = item.entity;
         lines.push(`- **Thực thể:** ${m.name} (${m.entity_type})`);
-        const rels = await this.findDirectRelations(m.id, { direction: 'OUT', orgId });
-        rels.forEach(r => {
-          lines.push(`  + [${r.relation_type}] -> ${r.target_name} (${r.target_type})`);
+        const rels = await this.findDirectRelations(m.id, { direction: 'BOTH', orgId });
+        rels.slice(0, 5).forEach(r => {
+          const neighborName = r.target_name || r.source_name || r.neighbor_name;
+          const neighborType = r.target_type || r.source_type || r.neighbor_type;
+          const arrow = r.dir === 'IN' ? '<-' : '->';
+          lines.push(`  + [${r.relation_type}] ${arrow} ${neighborName} (${neighborType})`);
         });
       }
 
       return lines.length > 0 ? `\n[Mạng lưới Đồ thị Tri thức (Knowledge Graph)]:\n${lines.join('\n')}\n` : '';
-    } catch (err) {
+    } catch {
       return '';
     }
   }

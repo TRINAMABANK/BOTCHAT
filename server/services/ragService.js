@@ -13,6 +13,7 @@ import crypto, { randomUUID } from 'crypto';
 import db from '../db.js';
 import MultiDocParser from './parsers/multiDocParser.js';
 import { KnowledgeGraphEngine } from './intelligence/knowledgeGraphEngine.js';
+import { getGeminiEmbedding, getGeminiBatchEmbeddings } from '../geminiService.js';
 
 function removeVietnameseTones(str = '') {
   if (!str) return '';
@@ -90,7 +91,7 @@ export class RagService {
   }
 
   /**
-   * Compute Cosine Similarity between two normalized vectors
+   * Compute Cosine Similarity between two normalized vectors of equal length
    */
   static cosineSimilarity(vecA = [], vecB = []) {
     if (!vecA || !vecB || vecA.length !== vecB.length || vecA.length === 0) return 0;
@@ -102,7 +103,100 @@ export class RagService {
   }
 
   /**
-   * Hybrid Search over Knowledge Base with strict Scope, Approval isolation and Knowledge Graph boost
+   * Compute a 768-dim Google Gemini Neural Embedding with deterministic 128-dim local fallback
+   */
+  static async computeNeuralOrFallbackEmbedding(text = '', options = {}) {
+    const neuralVec = await getGeminiEmbedding(text, {
+      apiKey: options.apiKey,
+      dimensions: options.dimensions || 768,
+      timeoutMs: options.timeoutMs || 4500
+    });
+    if (Array.isArray(neuralVec) && neuralVec.length > 0) {
+      return { vector: neuralVec, dimensions: neuralVec.length, provider: 'GEMINI_NEURAL' };
+    }
+    const localVec = this.computeSemanticEmbedding(text, 128);
+    return { vector: localVec, dimensions: 128, provider: 'LOCAL_SEMANTIC_128' };
+  }
+
+  /**
+   * Backfill missing or legacy 128-dim vectors in ai_vector_embeddings with 768-dim neural vectors
+   */
+  static async backfillMissingEmbeddings(options = {}) {
+    const {
+      batchSize = 50,
+      maxChunks = 5000,
+      apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
+    } = options;
+
+    try {
+      const targetDim = apiKey && !apiKey.includes('your_') ? 768 : 128;
+      const allChunks = await db.all('SELECT id as chunk_id, content FROM knowledge_chunks LIMIT ?', [maxChunks]);
+      const existingVecs = await db.all('SELECT content_hash, chunk_id, dimensions FROM ai_vector_embeddings');
+
+      const cachedHashes = new Set();
+      const cachedChunkIds = new Set();
+      for (const v of existingVecs) {
+        if ((v.dimensions || 0) >= targetDim) {
+          if (v.content_hash) cachedHashes.add(v.content_hash);
+          if (v.chunk_id) cachedChunkIds.add(v.chunk_id);
+        }
+      }
+
+      // Deduplicate by content hash so identical text chunks aren't repeatedly embedded
+      const pending = [];
+      const seenHashes = new Set();
+      for (const ch of allChunks) {
+        const text = ch.content || '';
+        const hash = crypto.createHash('sha256').update(text).digest('hex');
+        if (cachedChunkIds.has(ch.chunk_id) || cachedHashes.has(hash) || seenHashes.has(hash)) {
+          continue;
+        }
+        seenHashes.add(hash);
+        pending.push({ chunk_id: ch.chunk_id, content: text, hash });
+      }
+
+      if (pending.length === 0) {
+        return { success: true, processed: 0, totalVectors: existingVecs.length, targetDimensions: targetDim };
+      }
+
+      let processed = 0;
+      const now = new Date().toISOString();
+
+      for (let i = 0; i < pending.length; i += batchSize) {
+        const batch = pending.slice(i, i + batchSize);
+        const texts = batch.map(b => b.content);
+        const neuralBatch = targetDim === 768
+          ? await getGeminiBatchEmbeddings(texts, { apiKey, dimensions: 768 })
+          : null;
+
+        for (let j = 0; j < batch.length; j++) {
+          const item = batch[j];
+          const vec = (neuralBatch && neuralBatch[j]) ? neuralBatch[j] : this.computeSemanticEmbedding(item.content, 128);
+          const dims = vec.length;
+
+          await db.run(`
+            INSERT OR REPLACE INTO ai_vector_embeddings (id, content_hash, chunk_id, embedding_json, dimensions, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+          `, [`vec_${randomUUID().slice(0, 10)}`, item.hash, item.chunk_id, JSON.stringify(vec), dims, now]);
+          processed++;
+        }
+      }
+
+      const totalRow = await db.get('SELECT COUNT(*) as c FROM ai_vector_embeddings');
+      return {
+        success: true,
+        processed,
+        totalVectors: totalRow?.c || 0,
+        targetDimensions: targetDim
+      };
+    } catch (err) {
+      console.warn('[RAG BACKFILL] Warning:', err.message);
+      return { success: false, error: err.message };
+    }
+  }
+
+  /**
+   * Hybrid Search over Knowledge Base with strict Scope, Approval isolation and Neural + Lexical RAG
    */
   static async searchKnowledge(options = {}) {
     const {
@@ -164,10 +258,30 @@ export class RagService {
       return [];
     }
 
-    // Compute Query Vector Embedding
-    const queryVec = this.computeSemanticEmbedding(query, 128);
+    // Load cached neural/semantic vectors from ai_vector_embeddings
+    const vectorByChunkId = new Map();
+    const vectorByHash = new Map();
+    let hasNeuralVectors = false;
+    try {
+      const vecRows = await db.all('SELECT chunk_id, content_hash, embedding_json, dimensions FROM ai_vector_embeddings');
+      for (const vr of vecRows) {
+        try {
+          const parsed = JSON.parse(vr.embedding_json);
+          const entry = { vector: parsed, dimensions: vr.dimensions || parsed.length };
+          if (entry.dimensions >= 768) hasNeuralVectors = true;
+          if (vr.chunk_id) vectorByChunkId.set(vr.chunk_id, entry);
+          if (vr.content_hash) vectorByHash.set(vr.content_hash, entry);
+        } catch {}
+      }
+    } catch {}
 
-    // Hybrid Scoring (Lexical Match + Semantic Vector Cosine Similarity + Title Priority)
+    // Compute Query Vector Embeddings (Neural 768-dim if available + fast 128-dim fallback)
+    const queryVec128 = this.computeSemanticEmbedding(query, 128);
+    const queryVecNeural = hasNeuralVectors
+      ? await getGeminiEmbedding(query, { dimensions: 768, timeoutMs: 2500 })
+      : null;
+
+    // Hybrid Scoring (Lexical Match + Neural/Semantic Vector Cosine Similarity + Title Priority)
     const normQuery = removeVietnameseTones(query);
     const queryTokens = normQuery.split(/\s+/).filter(t => t.length > 1 && !RAG_STOP_WORDS.has(t));
 
@@ -195,25 +309,37 @@ export class RagService {
         if (hasWordMatch(normContent, token)) lexicalScore += 1.0;
       });
 
-      // Semantic Dense Vector Similarity (0.0 to 1.0)
-      const chunkVec = this.computeSemanticEmbedding(chunk.content, 128);
-      const vectorSim = this.cosineSimilarity(queryVec, chunkVec);
-      const vectorScore = vectorSim * 4.5; // Scale vector influence
+      // Resolve stored vector or compute 128-dim fallback
+      const contentHash = crypto.createHash('sha256').update(chunk.content || '').digest('hex');
+      const stored = vectorByChunkId.get(chunk.chunk_id) || vectorByHash.get(contentHash) || null;
 
-      // Combined Hybrid Score
+      let vectorSim = 0;
+      let matchMode = 'SEMANTIC_128';
+      if (stored && queryVecNeural && stored.dimensions === queryVecNeural.length) {
+        vectorSim = this.cosineSimilarity(queryVecNeural, stored.vector);
+        matchMode = 'NEURAL_768';
+      } else {
+        const chunkVec128 = (stored && stored.dimensions === 128)
+          ? stored.vector
+          : this.computeSemanticEmbedding(chunk.content, 128);
+        vectorSim = this.cosineSimilarity(queryVec128, chunkVec128);
+      }
+
+      const vectorScore = matchMode === 'NEURAL_768' ? vectorSim * 7.5 : vectorSim * 4.5;
       const totalScore = lexicalScore + vectorScore;
 
       return {
         ...chunk,
         lexicalScore: Math.round(lexicalScore * 100) / 100,
         vectorSim: Math.round(vectorSim * 100) / 100,
-        score: Math.round(totalScore * 100) / 100
+        score: Math.round(totalScore * 100) / 100,
+        matchMode
       };
     });
 
-    // Filter and Sort by Combined Score (requires lexical match or high semantic similarity)
+    // Filter and Sort by Combined Score
     return scoredChunks
-      .filter(c => (c.lexicalScore > 0 && c.score >= 1.5) || c.vectorSim >= 0.70)
+      .filter(c => (c.lexicalScore > 0 && c.score >= 1.5) || (c.matchMode === 'NEURAL_768' ? c.vectorSim >= 0.62 : c.vectorSim >= 0.70))
       .sort((a, b) => b.score - a.score)
       .slice(0, limit)
       .map(c => ({
@@ -231,7 +357,7 @@ export class RagService {
         score: c.score,
         lexicalScore: c.lexicalScore,
         vectorSim: c.vectorSim,
-        matchType: 'HYBRID_DENSE_RAG',
+        matchType: c.matchMode === 'NEURAL_768' ? 'HYBRID_NEURAL_768_RAG' : 'HYBRID_DENSE_RAG',
         citationLabel: c.source_url
           ? `[Nguồn: ${c.doc_title} (${c.source_url})]`
           : c.page_number 
@@ -243,7 +369,7 @@ export class RagService {
   }
 
   /**
-   * Ingest and chunk a text document with vector embeddings cache
+   * Ingest and chunk a text document with neural/semantic vector embeddings cache
    */
   static async ingestDocument(doc = {}) {
     const {
@@ -282,14 +408,14 @@ export class RagService {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `, [chunkId, docId, chunkIdx, chunkText, chunkText.length, orgId, scope, now]);
 
-        // Compute and cache vector embedding
+        // Compute and cache neural/semantic vector embedding
         try {
           const contentHash = crypto.createHash('sha256').update(chunkText).digest('hex');
-          const embedding = this.computeSemanticEmbedding(chunkText, 128);
+          const { vector, dimensions } = await this.computeNeuralOrFallbackEmbedding(chunkText);
           await db.run(`
             INSERT OR REPLACE INTO ai_vector_embeddings (id, content_hash, chunk_id, embedding_json, dimensions, created_at)
-            VALUES (?, ?, ?, ?, 128, ?)
-          `, [`vec_${randomUUID().slice(0, 10)}`, contentHash, chunkId, JSON.stringify(embedding), now]);
+            VALUES (?, ?, ?, ?, ?, ?)
+          `, [`vec_${randomUUID().slice(0, 10)}`, contentHash, chunkId, JSON.stringify(vector), dimensions, now]);
         } catch {}
 
         chunkIdx++;

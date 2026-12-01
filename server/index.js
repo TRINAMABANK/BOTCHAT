@@ -23,6 +23,7 @@ import { requireAdmin, optionalAuth } from './middleware/authMiddleware.js';
 import AuthService from './services/authService.js';
 import { isSafePublicUrl } from './utils/ssrfProtection.js';
 import { CrmLeadService } from './services/crmLeadService.js';
+import { LivingMemoryConsolidator } from './services/intelligence/livingMemoryConsolidator.js';
 
 dotenv.config();
 
@@ -1151,6 +1152,29 @@ app.get('/api/system/audit-logs', requireAdmin, async (req, res) => {
   }
 });
 
+app.get('/api/system/living-brain-stats', requireAdmin, async (req, res) => {
+  try {
+    const report = await LivingMemoryConsolidator.syncFullLivingBrain({ orgId: req.orgId || 'org_default', runVectorBackfill: false });
+    res.json(report);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/system/sync-living-brain', requireAdmin, async (req, res) => {
+  try {
+    const runVectorBackfill = req.body?.runVectorBackfill !== false;
+    const report = await LivingMemoryConsolidator.syncFullLivingBrain({
+      orgId: req.orgId || 'org_default',
+      runVectorBackfill,
+      apiKey: process.env.GEMINI_API_KEY
+    });
+    res.json(report);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // -----------------------------------------------------------------------------
 // 6. SERVE STATIC CLIENT IN PRODUCTION (Express 5 compatible)
 // -----------------------------------------------------------------------------
@@ -1182,6 +1206,25 @@ async function start() {
 - Shared DB:   Unified TRÍ AI Database (${process.env.SHARED_DB_PATH || 'Local'})
 ========================================================================
       `);
+
+      // Non-blocking background sync for Living Memory, Knowledge Graph & Neural Vector Embeddings
+      setTimeout(() => {
+        LivingMemoryConsolidator.syncFullLivingBrain({
+          orgId: 'org_default',
+          runVectorBackfill: true,
+          apiKey: process.env.GEMINI_API_KEY
+        }).then(report => {
+          console.log('[LIVING BRAIN SYNC]', JSON.stringify({
+            kgEntities: report.knowledgeGraph?.entitiesCount,
+            kgRelations: report.knowledgeGraph?.relationsCount,
+            vectorsTotal: report.vectorBackfill?.totalVectors,
+            episodes: report.brainStats?.episodesCount,
+            procedures: report.brainStats?.proceduresCount
+          }));
+        }).catch(err => {
+          console.warn('[LIVING BRAIN SYNC] Warning:', err.message);
+        });
+      }, 1500);
     });
   } catch (err) {
     console.error('Failed to start server:', err);

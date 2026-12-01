@@ -19,6 +19,7 @@
 import crypto from 'crypto';
 import { randomUUID } from 'crypto';
 import db from '../../db.js';
+import { RagService } from '../ragService.js';
 
 // Sensitive patterns to redact or block from memory
 const SECRET_PATTERNS = [
@@ -392,6 +393,57 @@ export class HumanMemoryEngine {
   }
 
   // ==========================================
+  // 3B. SEMANTIC VECTOR MEMORY RETRIEVAL
+  // ==========================================
+  static async retrieveSemantic(params = {}) {
+    const {
+      query = '',
+      entityId = null,
+      userRole = 'customer',
+      requestingUserId = null,
+      tenantId = 'org_default',
+      limit = 8
+    } = params;
+
+    const baseCandidates = await this.retrieve({
+      query: '',
+      entityId,
+      userRole,
+      requestingUserId,
+      tenantId,
+      limit: 60
+    });
+
+    if (!query || !query.trim() || baseCandidates.length === 0) {
+      return baseCandidates.slice(0, limit);
+    }
+
+    const queryVec128 = RagService.computeSemanticEmbedding(query, 128);
+    const normQuery = query.toLowerCase().trim();
+
+    const vectorRows = await db.all('SELECT chunk_id, embedding_json, dimensions FROM ai_vector_embeddings WHERE chunk_id LIKE "mem%"');
+    const vecMap = new Map();
+    for (const r of vectorRows) {
+      try {
+        const parsed = JSON.parse(r.embedding_json);
+        vecMap.set(r.chunk_id, parsed);
+      } catch {}
+    }
+
+    const scored = baseCandidates.map(mem => {
+      const vec = vecMap.get(mem.memory_id) || RagService.computeSemanticEmbedding(mem.content, 128);
+      const sim = vec.length === queryVec128.length ? RagService.cosineSimilarity(queryVec128, vec) : 0;
+      const lexicalBoost = mem.content && mem.content.toLowerCase().includes(normQuery) ? 0.5 : 0;
+      return {
+        ...mem,
+        semanticScore: Number((sim + lexicalBoost).toFixed(4))
+      };
+    });
+
+    return scored.sort((a, b) => b.semanticScore - a.semanticScore).slice(0, limit);
+  }
+
+  // ==========================================
   // 5. STATS & TIMELINE (Admin Observability)
   // ==========================================
   static async getStats(tenantId = 'org_default') {
@@ -403,6 +455,13 @@ export class HumanMemoryEngine {
       );
       const contraRow = await db.get("SELECT COUNT(*) as count FROM ai_memory_contradictions");
       const prospRow = await db.get("SELECT COUNT(*) as count FROM ai_memory_prospective WHERE status = 'PENDING'");
+      const epRow = await db.get("SELECT COUNT(*) as count FROM ai_memory_episodes");
+      const entRow = await db.get("SELECT COUNT(*) as count FROM ai_memory_entities");
+      const procRow = await db.get("SELECT COUNT(*) as count FROM ai_memory_procedures");
+      const kgEntRow = await db.get("SELECT COUNT(*) as count FROM ai_knowledge_entities");
+      const kgRelRow = await db.get("SELECT COUNT(*) as count FROM ai_knowledge_relations");
+      const vecTotalRow = await db.get("SELECT COUNT(*) as count FROM ai_vector_embeddings");
+      const vecNeuralRow = await db.get("SELECT COUNT(*) as count FROM ai_vector_embeddings WHERE dimensions >= 768");
 
       const countsByType = {
         WORKING: 0,
@@ -421,7 +480,14 @@ export class HumanMemoryEngine {
         totalMemories: totalRow?.total || 0,
         countsByType,
         contradictionsCount: contraRow?.count || 0,
-        pendingProspectiveTasks: prospRow?.count || 0
+        pendingProspectiveTasks: prospRow?.count || 0,
+        episodesCount: epRow?.count || 0,
+        entitiesCount: entRow?.count || 0,
+        proceduresCount: procRow?.count || 0,
+        kgEntitiesCount: kgEntRow?.count || 0,
+        kgRelationsCount: kgRelRow?.count || 0,
+        vectorEmbeddingsCount: vecTotalRow?.count || 0,
+        neuralVectorsCount: vecNeuralRow?.count || 0
       };
     } catch (err) {
       console.error('[MEMORY ENGINE] Stats error:', err);
