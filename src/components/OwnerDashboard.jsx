@@ -41,7 +41,8 @@ import {
   Eye,
   Brain,
   Calendar,
-  ShieldCheck
+  ShieldCheck,
+  Cpu
 } from 'lucide-react';
 import KnowledgeCenter from './admin/KnowledgeCenter';
 import SupplierWebsiteCenter from './admin/SupplierWebsiteCenter';
