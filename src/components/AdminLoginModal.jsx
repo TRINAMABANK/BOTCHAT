@@ -56,9 +56,9 @@ export const AdminLoginModal = ({ isOpen = false, onClose, onSuccess }) => {
 
       // Save token into both sessionStorage and localStorage for bulletproof authorization persistence
       const token = data.token || 'admin_logged_in';
-      const username = data.user?.username || 'Admin';
+      const adminUsername = data.user?.username || 'Admin';
       sessionStorage.setItem('triai_admin_token', token);
-      sessionStorage.setItem('triai_admin_user', username);
+      sessionStorage.setItem('triai_admin_user', adminUsername);
       localStorage.setItem('triai_admin_token', token);
       localStorage.setItem('ownerToken', token);
       localStorage.setItem('token', token);

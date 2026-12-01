@@ -730,7 +730,7 @@ export const App = () => {
   };
 
   const handleOpenDashboard = () => {
-    const token = sessionStorage.getItem('triai_admin_token');
+    const token = sessionStorage.getItem('triai_admin_token') || localStorage.getItem('triai_admin_token');
     if (token) {
       setIsDashboardOpen(true);
     } else {
