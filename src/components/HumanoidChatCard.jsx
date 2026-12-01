@@ -323,25 +323,9 @@ export const HumanoidChatCard = ({
               <h4 className="text-sm font-semibold text-cyan-300 flex items-center gap-1.5 mb-1">
                 TRÍ AI – Chuyên Viên Tư Vấn Thông Minh
               </h4>
-              <p className="text-slate-400 text-[11px] max-w-xs leading-relaxed mb-4">
+              <p className="text-slate-400 text-[11px] max-w-xs leading-relaxed">
                 Dạ em sẵn sàng hỗ trợ! Anh/Chị có thể nhắn tin hoặc bấm micro để bắt đầu trao đổi bất kỳ lúc nào ạ.
               </p>
-              <div className="flex flex-wrap gap-2 justify-center max-w-sm">
-                {[
-                  'Tư vấn sản phẩm phù hợp',
-                  'Báo giá chính hãng tốt nhất',
-                  'Chính sách bảo hành & giao hàng'
-                ].map((prompt, pIdx) => (
-                  <button
-                    key={pIdx}
-                    type="button"
-                    onClick={() => onQuickPrompt && onQuickPrompt(prompt)}
-                    className="px-3 py-1.5 rounded-full bg-slate-800/80 hover:bg-cyan-950/80 text-[11px] text-slate-300 hover:text-cyan-300 border border-slate-700/80 hover:border-cyan-400/60 transition-all shadow-sm active:scale-95 cursor-pointer"
-                  >
-                    💬 {prompt}
-                  </button>
-                ))}
-              </div>
             </div>
           ) : (
             messages.map((msg, idx) => {
