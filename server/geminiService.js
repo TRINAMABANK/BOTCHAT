@@ -443,9 +443,11 @@ export async function getGeminiEmbedding(text = '', options = {}) {
  * Generate batch neural embeddings via Gemini batchEmbedContents API.
  * Returns array of L2-normalized float[] aligned with input texts, or null on failure.
  */
-export async function getGeminiBatchEmbeddings(texts = [], options = {}) {
+export async function getGeminiBatchEmbeddingsDetailed(texts = [], options = {}) {
   const apiKey = resolveGeminiKey(options);
-  if (!apiKey || !Array.isArray(texts) || texts.length === 0) return null;
+  if (!apiKey || !Array.isArray(texts) || texts.length === 0) {
+    return { embeddings: null, rateLimited: false, status: 0 };
+  }
 
   const model = options.model || 'gemini-embedding-001';
   const outputDimensionality = options.dimensions || 768;
@@ -468,13 +470,26 @@ export async function getGeminiBatchEmbeddings(texts = [], options = {}) {
       signal: controller.signal,
       body: JSON.stringify({ requests })
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      return { embeddings: null, rateLimited: res.status === 429, status: res.status };
+    }
     const data = await res.json();
-    if (!Array.isArray(data?.embeddings) || data.embeddings.length !== texts.length) return null;
-    return data.embeddings.map(e => (Array.isArray(e?.values) ? l2NormalizeVector(e.values) : null));
+    if (!Array.isArray(data?.embeddings) || data.embeddings.length !== texts.length) {
+      return { embeddings: null, rateLimited: false, status: res.status };
+    }
+    return {
+      embeddings: data.embeddings.map(e => (Array.isArray(e?.values) ? l2NormalizeVector(e.values) : null)),
+      rateLimited: false,
+      status: res.status
+    };
   } catch {
-    return null;
+    return { embeddings: null, rateLimited: false, status: 0 };
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function getGeminiBatchEmbeddings(texts = [], options = {}) {
+  const res = await getGeminiBatchEmbeddingsDetailed(texts, options);
+  return res.embeddings;
 }

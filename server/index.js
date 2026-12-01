@@ -1207,23 +1207,48 @@ async function start() {
 ========================================================================
       `);
 
-      // Non-blocking background sync for Living Memory, Knowledge Graph & Neural Vector Embeddings
-      setTimeout(() => {
-        LivingMemoryConsolidator.syncFullLivingBrain({
-          orgId: 'org_default',
-          runVectorBackfill: true,
-          apiKey: process.env.GEMINI_API_KEY
-        }).then(report => {
+      // Non-blocking background sync for Living Memory, Knowledge Graph & polite 768-dim Neural Vector upgrade
+      setTimeout(async () => {
+        try {
+          const report = await LivingMemoryConsolidator.syncFullLivingBrain({
+            orgId: 'org_default',
+            runVectorBackfill: true,
+            apiKey: process.env.GEMINI_API_KEY
+          });
           console.log('[LIVING BRAIN SYNC]', JSON.stringify({
             kgEntities: report.knowledgeGraph?.entitiesCount,
             kgRelations: report.knowledgeGraph?.relationsCount,
+            docsSynced: report.knowledgeGraph?.docsSynced,
             vectorsTotal: report.vectorBackfill?.totalVectors,
-            episodes: report.brainStats?.episodesCount,
+            neural768: report.vectorBackfill?.neuralVectorsCount,
+            remainingForNeural: report.vectorBackfill?.remainingForNeuralUpgrade,
             procedures: report.brainStats?.proceduresCount
           }));
-        }).catch(err => {
+
+          // Background drip upgrade (~85 chunks every 65s) until 100% chunks are 768-dim neural
+          if (report.vectorBackfill?.remainingForNeuralUpgrade > 0) {
+            const { RagService } = await import('./services/ragService.js');
+            const timer = setInterval(async () => {
+              try {
+                const res = await RagService.backfillMissingEmbeddings({
+                  maxNeuralPerRun: 85,
+                  apiKey: process.env.GEMINI_API_KEY
+                });
+                console.log('[NEURAL DRIP UPGRADE]', JSON.stringify({
+                  upgraded: res.processed768,
+                  neural768: res.neuralVectorsCount,
+                  remaining: res.remainingForNeuralUpgrade
+                }));
+                if (!res.remainingForNeuralUpgrade || res.remainingForNeuralUpgrade <= 0) {
+                  clearInterval(timer);
+                  console.log('[NEURAL DRIP UPGRADE] 100% Knowledge Chunks upgraded to 768-dim Neural Vectors!');
+                }
+              } catch {}
+            }, 65000);
+          }
+        } catch (err) {
           console.warn('[LIVING BRAIN SYNC] Warning:', err.message);
-        });
+        }
       }, 1500);
     });
   } catch (err) {

@@ -13,7 +13,7 @@ import crypto, { randomUUID } from 'crypto';
 import db from '../db.js';
 import MultiDocParser from './parsers/multiDocParser.js';
 import { KnowledgeGraphEngine } from './intelligence/knowledgeGraphEngine.js';
-import { getGeminiEmbedding, getGeminiBatchEmbeddings } from '../geminiService.js';
+import { getGeminiEmbedding, getGeminiBatchEmbeddingsDetailed } from '../geminiService.js';
 
 function removeVietnameseTones(str = '') {
   if (!str) return '';
@@ -119,74 +119,113 @@ export class RagService {
   }
 
   /**
-   * Backfill missing or legacy 128-dim vectors in ai_vector_embeddings with 768-dim neural vectors
+   * Backfill missing vectors and smoothly upgrade 128-dim vectors to 768-dim neural vectors
+   * while respecting Gemini Free Tier rate limits (<= 90 neural items per minute window).
    */
   static async backfillMissingEmbeddings(options = {}) {
     const {
-      batchSize = 50,
+      batchSize = 45,
       maxChunks = 5000,
+      maxNeuralPerRun = 90,
       apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY
     } = options;
 
     try {
-      const targetDim = apiKey && !apiKey.includes('your_') ? 768 : 128;
+      const hasValidKey = Boolean(apiKey && !apiKey.includes('your_') && apiKey.trim().length >= 8);
+      const targetDim = hasValidKey ? 768 : 128;
       const allChunks = await db.all('SELECT id as chunk_id, content FROM knowledge_chunks LIMIT ?', [maxChunks]);
       const existingVecs = await db.all('SELECT content_hash, chunk_id, dimensions FROM ai_vector_embeddings');
 
-      const cachedHashes = new Set();
-      const cachedChunkIds = new Set();
+      const anyHashSet = new Set();
+      const anyChunkSet = new Set();
+      const neuralHashSet = new Set();
+      const neuralChunkSet = new Set();
       for (const v of existingVecs) {
-        if ((v.dimensions || 0) >= targetDim) {
-          if (v.content_hash) cachedHashes.add(v.content_hash);
-          if (v.chunk_id) cachedChunkIds.add(v.chunk_id);
+        if (v.content_hash) anyHashSet.add(v.content_hash);
+        if (v.chunk_id) anyChunkSet.add(v.chunk_id);
+        if ((v.dimensions || 0) >= 768) {
+          if (v.content_hash) neuralHashSet.add(v.content_hash);
+          if (v.chunk_id) neuralChunkSet.add(v.chunk_id);
         }
       }
 
-      // Deduplicate by content hash so identical text chunks aren't repeatedly embedded
-      const pending = [];
-      const seenHashes = new Set();
+      const missingCompletely = [];
+      const needsNeuralUpgrade = [];
+      const seenMissing = new Set();
+      const seenUpgrade = new Set();
+
       for (const ch of allChunks) {
         const text = ch.content || '';
         const hash = crypto.createHash('sha256').update(text).digest('hex');
-        if (cachedChunkIds.has(ch.chunk_id) || cachedHashes.has(hash) || seenHashes.has(hash)) {
-          continue;
+        const hasAny = anyChunkSet.has(ch.chunk_id) || anyHashSet.has(hash);
+        const hasNeural = neuralChunkSet.has(ch.chunk_id) || neuralHashSet.has(hash);
+
+        if (!hasAny && !seenMissing.has(hash)) {
+          seenMissing.add(hash);
+          missingCompletely.push({ chunk_id: ch.chunk_id, content: text, hash });
+        } else if (hasValidKey && !hasNeural && !seenUpgrade.has(hash)) {
+          seenUpgrade.add(hash);
+          needsNeuralUpgrade.push({ chunk_id: ch.chunk_id, content: text, hash });
         }
-        seenHashes.add(hash);
-        pending.push({ chunk_id: ch.chunk_id, content: text, hash });
       }
 
-      if (pending.length === 0) {
-        return { success: true, processed: 0, totalVectors: existingVecs.length, targetDimensions: targetDim };
-      }
-
-      let processed = 0;
       const now = new Date().toISOString();
+      let processed128 = 0;
+      let processed768 = 0;
+      let rateLimited = false;
 
-      for (let i = 0; i < pending.length; i += batchSize) {
-        const batch = pending.slice(i, i + batchSize);
-        const texts = batch.map(b => b.content);
-        const neuralBatch = targetDim === 768
-          ? await getGeminiBatchEmbeddings(texts, { apiKey, dimensions: 768 })
-          : null;
+      // 1. Instant 128-dim coverage for any chunk without a vector at all
+      for (const item of missingCompletely) {
+        const vec = this.computeSemanticEmbedding(item.content, 128);
+        await db.run(`
+          INSERT OR REPLACE INTO ai_vector_embeddings (id, content_hash, chunk_id, embedding_json, dimensions, created_at)
+          VALUES (?, ?, ?, ?, 128, ?)
+        `, [`vec_${randomUUID().slice(0, 10)}`, item.hash, item.chunk_id, JSON.stringify(vec), now]);
+        processed128++;
+        if (hasValidKey) needsNeuralUpgrade.unshift(item);
+      }
 
-        for (let j = 0; j < batch.length; j++) {
-          const item = batch[j];
-          const vec = (neuralBatch && neuralBatch[j]) ? neuralBatch[j] : this.computeSemanticEmbedding(item.content, 128);
-          const dims = vec.length;
+      // 2. Polite 768-dim neural upgrade (capped at maxNeuralPerRun per call to avoid 429)
+      if (hasValidKey && needsNeuralUpgrade.length > 0) {
+        const slice = needsNeuralUpgrade.slice(0, maxNeuralPerRun);
+        for (let i = 0; i < slice.length; i += batchSize) {
+          const batch = slice.slice(i, i + batchSize);
+          const batchRes = await getGeminiBatchEmbeddingsDetailed(
+            batch.map(b => b.content),
+            { apiKey, dimensions: 768 }
+          );
 
-          await db.run(`
-            INSERT OR REPLACE INTO ai_vector_embeddings (id, content_hash, chunk_id, embedding_json, dimensions, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-          `, [`vec_${randomUUID().slice(0, 10)}`, item.hash, item.chunk_id, JSON.stringify(vec), dims, now]);
-          processed++;
+          if (batchRes.rateLimited || !batchRes.embeddings) {
+            rateLimited = Boolean(batchRes.rateLimited);
+            break;
+          }
+
+          for (let j = 0; j < batch.length; j++) {
+            const vec = batchRes.embeddings[j];
+            if (!vec) continue;
+            const item = batch[j];
+            await db.run(`
+              INSERT OR REPLACE INTO ai_vector_embeddings (id, content_hash, chunk_id, embedding_json, dimensions, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)
+            `, [`vec_${randomUUID().slice(0, 10)}`, item.hash, item.chunk_id, JSON.stringify(vec), vec.length, now]);
+            processed768++;
+          }
         }
       }
 
       const totalRow = await db.get('SELECT COUNT(*) as c FROM ai_vector_embeddings');
+      const neuralRow = await db.get('SELECT COUNT(*) as c FROM ai_vector_embeddings WHERE dimensions >= 768');
+      const remainingForNeuralUpgrade = Math.max(0, needsNeuralUpgrade.length - processed768);
+
       return {
         success: true,
-        processed,
+        processed: processed128 + processed768,
+        processed128,
+        processed768,
+        rateLimited,
+        remainingForNeuralUpgrade,
         totalVectors: totalRow?.c || 0,
+        neuralVectorsCount: neuralRow?.c || 0,
         targetDimensions: targetDim
       };
     } catch (err) {

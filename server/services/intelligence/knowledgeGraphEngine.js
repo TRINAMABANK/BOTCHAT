@@ -420,14 +420,14 @@ export class KnowledgeGraphEngine {
       // Sync Approved Knowledge Documents into Policy/Knowledge Nodes
       let docsSynced = 0;
       try {
-        const docs = await db.all("SELECT id, title, file_type, category, scope FROM knowledge_documents WHERE approval_status = 'APPROVED'");
+        const docs = await db.all("SELECT id, title, file_type, product_scope, scope FROM knowledge_documents WHERE approval_status = 'APPROVED'");
         for (const d of docs) {
           if (!d.title) continue;
           const docEntId = await this.upsertEntity({
             name: d.title,
             entityType: ENTITY_TYPES.POLICY,
             canonicalId: d.id,
-            properties: { fileType: d.file_type, category: d.category, scope: d.scope },
+            properties: { fileType: d.file_type, productScope: d.product_scope, scope: d.scope },
             orgId
           });
           if (docEntId) {
@@ -439,13 +439,15 @@ export class KnowledgeGraphEngine {
               }
             }
             for (const [catKey, catEntId] of categoryEntMap.entries()) {
-              if (d.title.toLowerCase().includes(catKey) || (d.category && d.category.toLowerCase() === catKey)) {
+              if (d.title.toLowerCase().includes(catKey) || (d.product_scope && d.product_scope.toLowerCase() === catKey)) {
                 await this.addRelation({ sourceEntityId: catEntId, targetEntityId: docEntId, relationType: RELATION_TYPES.ASSOCIATED_WITH, orgId });
               }
             }
           }
         }
-      } catch {}
+      } catch (docErr) {
+        console.warn('[KNOWLEDGE GRAPH] Docs sync note:', docErr.message);
+      }
 
       // Sync Leads to Customer Relations
       const leads = await db.all('SELECT id, customer_name, phone, product_id, product_name, lead_status FROM leads LIMIT 100');
