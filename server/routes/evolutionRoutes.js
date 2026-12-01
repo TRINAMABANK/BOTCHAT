@@ -214,4 +214,35 @@ router.post('/evidence/run', async (req, res) => {
   }
 });
 
+/**
+ * POST /api/g8/sandbox/ab-test
+ * Execute G11 real Sandbox A/B experiment + live RegressionGuardian audit (never auto-deploys without Founder approval)
+ */
+router.post('/sandbox/ab-test', async (req, res) => {
+  try {
+    const { proposalId, experimentType, candidateVersion, baselineVersion } = req.body || {};
+    const experiment = await SandboxExperimentEngine.runExperiment({
+      proposalId: proposalId || `PROP_${Date.now()}`,
+      experimentType: experimentType || 'REAL_AB_SANDBOX_BENCHMARK'
+    });
+    const regressionAudit = await RegressionGuardian.auditCandidate({
+      candidateVersion: candidateVersion || `evo_${Date.now()}`,
+      baselineVersion: baselineVersion || 'production_current',
+      baselineAccuracy: experiment.baselineMetrics?.accuracyScore,
+      candidateAccuracy: experiment.candidateMetrics?.accuracyScore
+    });
+
+    res.json({
+      success: true,
+      experiment,
+      regressionAudit,
+      deploymentAllowed: false,
+      requiresFounderApproval: true,
+      nextStep: 'Trình Anh Quang Nhựt Trí phê duyệt qua POST /api/g8/founder/approve trước khi triển khai.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 export default router;

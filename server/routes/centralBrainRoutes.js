@@ -20,6 +20,8 @@ import { requireAdmin } from '../middleware/authMiddleware.js';
 import { QuantumTelemetryService } from '../services/quantum/quantumTelemetryService.js';
 import { QuantumEngineAdapter } from '../services/adapters/quantumEngineAdapter.js';
 import ExpertCouncilManager from '../services/intelligence/expertCouncilManager.js';
+import MetacognitionEngine from '../services/intelligence/metacognitionEngine.js';
+import { PlanningEngine } from '../services/intelligence/planningEngine.js';
 
 const router = express.Router();
 
@@ -315,6 +317,80 @@ router.get('/council/history', async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit || '20', 10) || 20, 100);
     const history = await ExpertCouncilManager.getDeliberationHistory(req.orgId || 'org_default', limit);
     res.json({ success: true, total: history.length, history });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 9. G9 Real Meta-Cognition Endpoints
+router.post('/g9/reflect', async (req, res) => {
+  try {
+    const { query, draftReply, evidenceSources, memoryFacts, toolUsed, conversationId, useLlm } = req.body || {};
+    if (!query) {
+      return res.status(400).json({ success: false, error: 'Thiếu query để G9 tự phản biện.' });
+    }
+    const trace = await MetacognitionEngine.reflectAndVerify({
+      query,
+      draftReply: draftReply || '',
+      evidenceSources: Array.isArray(evidenceSources) ? evidenceSources : [],
+      memoryFacts: Array.isArray(memoryFacts) ? memoryFacts : [],
+      toolUsed: toolUsed || 'manual_reflect',
+      conversationId: conversationId || null,
+      orgId: req.orgId || 'org_default',
+      useLlm: useLlm !== false
+    });
+    res.json(trace);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/g9/traces', async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit || '20', 10) || 20, 100);
+    const traces = await MetacognitionEngine.getRecentTraces(req.orgId || 'org_default', limit);
+    res.json({ success: true, total: traces.length, traces });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 10. G10 Real Autonomous Agent Multi-Step Endpoints
+router.post('/g10/agent/run', async (req, res) => {
+  try {
+    const { goal, conversationId, requireHumanApproval, useLlm } = req.body || {};
+    if (!goal) {
+      return res.status(400).json({ success: false, error: 'Thiếu goal cho G10 Autonomous Agent.' });
+    }
+    const result = await PlanningEngine.planAndExecuteGoal({
+      goal,
+      conversationId: conversationId || null,
+      orgId: req.orgId || 'org_default',
+      requireHumanApproval: requireHumanApproval !== false,
+      useLlm: useLlm !== false,
+      actor: req.user?.username || 'admin'
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/g10/agent/:planId/approve-and-resume', async (req, res) => {
+  try {
+    const result = await PlanningEngine.resumeApprovedPlan(req.params.planId, req.user?.username || 'admin');
+    if (!result.success) return res.status(404).json(result);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/g10/agent/plans', async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit || '20', 10) || 20, 100);
+    const plans = await PlanningEngine.listAgentPlans(req.orgId || 'org_default', limit);
+    res.json({ success: true, total: plans.length, plans });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

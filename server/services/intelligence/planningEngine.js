@@ -13,6 +13,11 @@
 import { randomUUID } from 'crypto';
 import db from '../../db.js';
 import { HumanMemoryEngine } from './humanMemoryEngine.js';
+import { callGemini } from '../../geminiService.js';
+import KnowledgeGraphEngine from './knowledgeGraphEngine.js';
+import ExpertCouncilManager from './expertCouncilManager.js';
+import { AutonomyApprovalEngine } from './autonomyApprovalEngine.js';
+import QuotationService from '../quotationService.js';
 
 export class PlanningEngine {
   /**
@@ -249,6 +254,271 @@ export class PlanningEngine {
     });
 
     return dagPlan;
+  }
+
+  /**
+   * 6. G10 Real Autonomous Multi-Step Agent:
+   * - Dynamically decomposes goal into executable capability steps (LLM + smart fallback)
+   * - Executes real DB/KG/Council/Quotation tools sequentially with fallback error recovery
+   * - Pauses at REQUEST_HUMAN_APPROVAL (Tier-2 gate) until operator approves & resumes
+   * - Persists full plan & execution log in g10_agent_plans
+   */
+  static async planAndExecuteGoal({
+    goal = '',
+    conversationId = null,
+    orgId = 'org_default',
+    requireHumanApproval = true,
+    useLlm = true,
+    actor = 'admin'
+  } = {}) {
+    const planId = `g10_${Date.now()}_${randomUUID().slice(0, 6)}`;
+    const nowIso = new Date().toISOString();
+    const cleanGoal = String(goal || '').trim();
+    if (!cleanGoal) {
+      return { success: false, error: 'Thiếu mục tiêu (goal) cho Tác nhân G10.' };
+    }
+
+    const allowedTools = [
+      'SEARCH_CATALOG',
+      'QUERY_KNOWLEDGE_GRAPH',
+      'CONVENE_EXPERT_COUNCIL',
+      'CREATE_QUOTATION_DRAFT',
+      'REQUEST_HUMAN_APPROVAL',
+      'SCHEDULE_FOLLOWUP',
+      'COMPILE_EXECUTIVE_REPORT'
+    ];
+
+    let steps = null;
+    if (useLlm && process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY.includes('your_')) {
+      try {
+        const prompt = `Bạn là G10 Autonomous Agent Planner. Hãy chia mục tiêu sau thành 3 đến 6 bước thực thi tuần tự dưới dạng JSON thuần.
+Mục tiêu: "${cleanGoal}"
+Chỉ được dùng tool trong danh sách: ${allowedTools.join(', ')}.
+${requireHumanApproval ? 'Nếu có bước gửi báo giá/chốt đơn/chăm sóc chính thức, bắt buộc thêm 1 bước tool REQUEST_HUMAN_APPROVAL ngay trước COMPILE_EXECUTIVE_REPORT.' : ''}
+Trả về JSON: { "steps": [{ "id": "s1", "title": "Mô tả bước", "tool": "TEN_TOOL" }] }`;
+        const raw = await callGemini(prompt, { jsonMode: true, temperature: 0.2, maxOutputTokens: 450 });
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed.steps) && parsed.steps.length >= 2) {
+            steps = parsed.steps
+              .filter((s) => allowedTools.includes(s.tool))
+              .slice(0, 6)
+              .map((s, idx) => ({
+                id: s.id || `s${idx + 1}`,
+                title: s.title || s.tool,
+                tool: s.tool,
+                status: 'PENDING',
+                output: null
+              }));
+          }
+        }
+      } catch {
+        steps = null;
+      }
+    }
+
+    if (!steps || steps.length === 0) {
+      const gLower = cleanGoal.toLowerCase();
+      steps = [
+        { id: 's1', title: 'Tra cứu sản phẩm thực tế từ kho SQLite', tool: 'SEARCH_CATALOG', status: 'PENDING', output: null },
+        { id: 's2', title: 'Truy xuất ngữ cảnh đồ thị tri thức (Knowledge Graph)', tool: 'QUERY_KNOWLEDGE_GRAPH', status: 'PENDING', output: null },
+        { id: 's3', title: 'Hội đồng chuyên gia AI thẩm định kỹ thuật & tài chính', tool: 'CONVENE_EXPERT_COUNCIL', status: 'PENDING', output: null }
+      ];
+      if (/báo giá|đơn hàng|triệu|mua|tư vấn|ngân hàng|chi nhánh/i.test(gLower)) {
+        steps.push({ id: 's4', title: 'Lập bảng báo giá nháp có VAT 10%', tool: 'CREATE_QUOTATION_DRAFT', status: 'PENDING', output: null });
+      }
+      if (requireHumanApproval) {
+        steps.push({ id: `s${steps.length + 1}`, title: 'Xin phê duyệt chủ nhân trước hành động chính thức (Tier 2)', tool: 'REQUEST_HUMAN_APPROVAL', status: 'PENDING', output: null });
+      }
+      steps.push({ id: `s${steps.length + 1}`, title: 'Tổng hợp báo cáo kết quả thực thi', tool: 'COMPILE_EXECUTIVE_REPORT', status: 'PENDING', output: null });
+    }
+
+    await db.run(
+      `INSERT INTO g10_agent_plans (plan_id, org_id, conversation_id, goal_text, steps_json, execution_log_json, status, approval_action_id, progress_percent, error_message, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'RUNNING', NULL, 0, NULL, ?, ?)`,
+      [planId, orgId, conversationId, cleanGoal, JSON.stringify(steps), '[]', nowIso, nowIso]
+    ).catch(() => {});
+
+    return await this._executeAgentSteps({ planId, goal: cleanGoal, steps, executionLog: [], conversationId, orgId, actor });
+  }
+
+  static async _executeAgentSteps({ planId, goal, steps, executionLog = [], conversationId = null, orgId = 'org_default', actor = 'admin', sharedState = {} }) {
+    let approvalActionId = null;
+    let finalStatus = 'COMPLETED';
+    let lastError = null;
+    const state = { matchedProducts: [], kgContext: '', councilResult: null, quotation: null, ...sharedState };
+
+    // Restore state from previously completed steps if resuming
+    for (const s of steps) {
+      if (s.status === 'COMPLETED' && s.output) {
+        if (s.tool === 'SEARCH_CATALOG' && Array.isArray(s.output.products)) state.matchedProducts = s.output.products;
+        if (s.tool === 'CREATE_QUOTATION_DRAFT' && s.output.quoteCode) state.quotation = s.output;
+      }
+    }
+
+    for (let i = 0; i < steps.length; i++) {
+      const step = steps[i];
+      if (step.status === 'COMPLETED') continue;
+
+      step.status = 'IN_PROGRESS';
+      const stepStart = Date.now();
+      try {
+        if (step.tool === 'SEARCH_CATALOG') {
+          const tokens = goal.toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+          const allProds = await db.all('SELECT id, name, field, price, description FROM products WHERE is_active = 1 LIMIT 80');
+          let matched = (allProds || []).filter((p) => {
+            const hay = `${p.name || ''} ${p.field || ''}`.toLowerCase();
+            return tokens.some((t) => hay.includes(t));
+          });
+          let usedFallback = false;
+          if (matched.length === 0 && allProds.length > 0) {
+            matched = allProds.slice(0, 3);
+            usedFallback = true;
+          }
+          state.matchedProducts = matched.slice(0, 5);
+          step.output = { count: state.matchedProducts.length, usedFallback, products: state.matchedProducts.map((p) => ({ id: p.id, name: p.name, price: p.price })) };
+        } else if (step.tool === 'QUERY_KNOWLEDGE_GRAPH') {
+          const kg = await KnowledgeGraphEngine.getAugmentedContext(goal, orgId).catch(() => '');
+          state.kgContext = kg || '';
+          step.output = { hasContext: Boolean(kg), length: String(kg || '').length, preview: String(kg || '').slice(0, 180) };
+        } else if (step.tool === 'CONVENE_EXPERT_COUNCIL') {
+          const council = await ExpertCouncilManager.conductVerifiedCouncilDeliberation({
+            topic: `G10 Agent Review: ${goal.slice(0, 80)}`,
+            query: goal,
+            matchedProducts: state.matchedProducts,
+            conversationId,
+            orgId,
+            useLlmSynthesis: false
+          });
+          state.councilResult = council;
+          step.output = { councilId: council.councilId, qaVerified: council.qaVerified, specialists: council.activeSpecialistsCount };
+        } else if (step.tool === 'CREATE_QUOTATION_DRAFT') {
+          const top = state.matchedProducts[0] || (await db.get('SELECT id, name, price FROM products WHERE is_active = 1 LIMIT 1'));
+          if (top) {
+            const q = await QuotationService.createQuotation({
+              customerName: 'Khách hàng G10 Agent',
+              conversationId: conversationId || planId,
+              items: [{ productId: top.id, productName: top.name, quantity: 1, unit: 'cái', unitPrice: top.price || 0, priceType: 'REFERENCE_ONLY' }],
+              vatPercent: 10
+            });
+            state.quotation = { quoteCode: q.quoteCode, productName: top.name, finalAmount: q.finalAmount };
+            step.output = state.quotation;
+          } else {
+            step.output = { skipped: true, reason: 'Không có sản phẩm trong catalog' };
+          }
+        } else if (step.tool === 'SCHEDULE_FOLLOWUP') {
+          const remId = `rem_g10_${randomUUID().slice(0, 6)}`;
+          await db.run(
+            `INSERT OR IGNORE INTO personal_reminders (id, title, due_at, status, priority, created_at) VALUES (?, ?, ?, 'PENDING', 'HIGH', ?)`,
+            [remId, `Follow-up kế hoạch ${planId}: ${goal.slice(0, 80)}`, new Date(Date.now() + 3600_000).toISOString(), new Date().toISOString()]
+          ).catch(() => {});
+          step.output = { reminderId: remId };
+        } else if (step.tool === 'REQUEST_HUMAN_APPROVAL') {
+          const act = AutonomyApprovalEngine.registerPendingAction(conversationId || planId, {
+            orgId,
+            actionType: state.quotation ? 'SEND_FORMAL_QUOTATION' : 'SCHEDULE_REMINDER',
+            tier: 2,
+            description: `G10 Agent xin duyệt thực thi kế hoạch "${goal.slice(0, 80)}"`,
+            payload: state.quotation || { planId, goal, title: `G10 Follow-up: ${goal.slice(0, 60)}` }
+          });
+          approvalActionId = act.actionId;
+          step.status = 'AWAITING_APPROVAL';
+          step.output = { approvalActionId, tier: act.tier };
+          finalStatus = 'AWAITING_APPROVAL';
+          executionLog.push({ stepId: step.id, tool: step.tool, status: 'AWAITING_APPROVAL', approvalActionId, durationMs: Date.now() - stepStart, at: new Date().toISOString() });
+          break;
+        } else if (step.tool === 'COMPILE_EXECUTIVE_REPORT') {
+          step.output = {
+            goal,
+            matchedCount: state.matchedProducts.length,
+            councilId: state.councilResult?.councilId || null,
+            quoteCode: state.quotation?.quoteCode || null,
+            completedAt: new Date().toISOString()
+          };
+        }
+
+        step.status = 'COMPLETED';
+        executionLog.push({ stepId: step.id, tool: step.tool, status: 'COMPLETED', durationMs: Date.now() - stepStart, output: step.output, at: new Date().toISOString() });
+      } catch (err) {
+        step.status = 'FAILED';
+        step.output = { error: err.message };
+        lastError = err.message;
+        executionLog.push({ stepId: step.id, tool: step.tool, status: 'FAILED', error: err.message, durationMs: Date.now() - stepStart, at: new Date().toISOString() });
+        finalStatus = 'FAILED';
+        break;
+      }
+    }
+
+    const completedCount = steps.filter((s) => s.status === 'COMPLETED').length;
+    const progressPercent = Math.round((completedCount / Math.max(steps.length, 1)) * 100);
+    const nowIso = new Date().toISOString();
+
+    await db.run(
+      `UPDATE g10_agent_plans SET steps_json = ?, execution_log_json = ?, status = ?, approval_action_id = ?, progress_percent = ?, error_message = ?, updated_at = ? WHERE plan_id = ?`,
+      [JSON.stringify(steps), JSON.stringify(executionLog), finalStatus, approvalActionId, progressPercent, lastError, nowIso, planId]
+    ).catch(() => {});
+
+    return {
+      success: finalStatus !== 'FAILED',
+      planId,
+      goal,
+      status: finalStatus,
+      approvalActionId,
+      progressPercent,
+      steps,
+      executionLog
+    };
+  }
+
+  static async resumeApprovedPlan(planId, actor = 'admin') {
+    const row = await db.get('SELECT * FROM g10_agent_plans WHERE plan_id = ?', [planId]);
+    if (!row) return { success: false, error: 'Không tìm thấy kế hoạch G10.' };
+
+    const steps = JSON.parse(row.steps_json || '[]');
+    const executionLog = JSON.parse(row.execution_log_json || '[]');
+
+    if (row.approval_action_id) {
+      const execRes = await AutonomyApprovalEngine.executeApprovedAction(row.approval_action_id, actor);
+      if (!execRes.success) {
+        return { success: false, error: execRes.error || 'Không thể thực thi hành động phê duyệt.' };
+      }
+    }
+
+    const awaitingStep = steps.find((s) => s.status === 'AWAITING_APPROVAL');
+    if (awaitingStep) {
+      awaitingStep.status = 'COMPLETED';
+      awaitingStep.output = { ...(awaitingStep.output || {}), approvedBy: actor, approvedAt: new Date().toISOString() };
+      executionLog.push({ stepId: awaitingStep.id, tool: awaitingStep.tool, status: 'APPROVED_AND_EXECUTED', approvedBy: actor, at: new Date().toISOString() });
+    }
+
+    return await this._executeAgentSteps({
+      planId,
+      goal: row.goal_text,
+      steps,
+      executionLog,
+      conversationId: row.conversation_id,
+      orgId: row.org_id,
+      actor
+    });
+  }
+
+  static async listAgentPlans(orgId = 'org_default', limit = 20) {
+    try {
+      const rows = await db.all('SELECT * FROM g10_agent_plans WHERE org_id = ? ORDER BY created_at DESC LIMIT ?', [orgId, limit]);
+      return (rows || []).map((r) => ({
+        planId: r.plan_id,
+        goal: r.goal_text,
+        status: r.status,
+        approvalActionId: r.approval_action_id,
+        progressPercent: r.progress_percent,
+        steps: JSON.parse(r.steps_json || '[]'),
+        executionLog: JSON.parse(r.execution_log_json || '[]'),
+        createdAt: r.created_at,
+        updatedAt: r.updated_at
+      }));
+    } catch {
+      return [];
+    }
   }
 }
 

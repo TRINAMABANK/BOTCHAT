@@ -10,6 +10,10 @@
  * 5. Multi-Source Conflict Detection (Phát hiện mâu thuẫn giữa các luồng bằng chứng).
  */
 
+import { randomUUID } from 'crypto';
+import db from '../../db.js';
+import { callGemini } from '../../geminiService.js';
+
 export const EPISTEMIC_LEVELS = {
   AXIOMATIC: 'AXIOMATIC',               // Tiên đề logic, toán học, định luật vật lý cơ bản (Confidence ~ 1.0)
   EMPIRICAL_PROVEN: 'EMPIRICAL_PROVEN', // Bằng chứng thực nghiệm khoa học kiểm chứng độc lập (0.85 - 0.95)
@@ -199,6 +203,197 @@ export class MetacognitionEngine {
       `> Phân tích này đạt độ tin cậy khoa học ước tính **${Math.round(confidenceScore * 100)}%** dựa trên dữ liệu hiện có. ` +
       `Để đạt độ chuẩn xác cấp độ triển khai thực địa, cần bổ sung đối chứng cho các khoảng trống tri thức sau:\n` +
       `${gapItems}\n`;
+  }
+
+  /**
+   * 5. G9 Real Meta-Cognitive Self-Reflection & Verification Loop
+   * Quan sát chính quá trình lập luận: Tại sao kết luận, mâu thuẫn gì, thiếu dữ liệu nào, chọn chiến lược tối ưu & lưu vết SQLite.
+   */
+  static async reflectAndVerify({
+    query = '',
+    draftReply = '',
+    evidenceSources = [],
+    memoryFacts = [],
+    conversationHistory = [],
+    toolUsed = '',
+    conversationId = null,
+    orgId = 'org_default',
+    useLlm = true
+  } = {}) {
+    const startMs = Date.now();
+    const traceId = `g9_${Date.now()}_${randomUUID().slice(0, 6)}`;
+    const qLower = String(query || '').toLowerCase();
+    const replyLower = String(draftReply || '').toLowerCase();
+
+    // A. Phát hiện mâu thuẫn lập luận & trí nhớ từ SQLite + ngữ cảnh hiện tại
+    const contradictions = [];
+    if (conversationId) {
+      try {
+        const dbContras = await db.all(
+          'SELECT topic, previous_value, new_value FROM ai_memory_contradictions WHERE user_id = ? OR user_id = ? ORDER BY created_at DESC LIMIT 5',
+          [conversationId, `session_${conversationId}`]
+        );
+        for (const c of (dbContras || [])) {
+          contradictions.push({
+            type: 'MEMORY_VALUE_SHIFT',
+            topic: c.topic,
+            previous: c.previous_value,
+            current: c.new_value,
+            resolution: `Ưu tiên dữ kiện mới nhất (${c.new_value}) thay cho giá trị cũ (${c.previous_value}).`
+          });
+        }
+      } catch {
+        // Bỏ qua nếu bảng chưa sẵn sàng
+      }
+    }
+
+    if (replyLower.includes('chưa tìm thấy sản phẩm') && (replyLower.includes('giá niêm yết') || replyLower.includes('sẵn sàng tư vấn'))) {
+      contradictions.push({
+        type: 'LOGICAL_TONE_CONFLICT',
+        topic: 'Availability vs Recommendation',
+        resolution: 'Cần phân tách rõ mẫu chưa có và mẫu thay thế đang sẵn hàng.'
+      });
+    }
+
+    // B. Phát hiện thiếu dữ liệu thật (Knowledge Gaps)
+    const missingData = this.identifyKnowledgeGaps(query, {
+      sources: evidenceSources,
+      financialBreakdown: evidenceSources.some((s) => /product|quotation|catalog/i.test(String(s.source || s.sourceType || ''))),
+      quotation: /quotation|price|báo giá/i.test(String(toolUsed) + ' ' + replyLower)
+    });
+    if (evidenceSources.length === 0 && !/chào|cảm ơn|tạm biệt/i.test(qLower) && qLower.split(/\s+/).length >= 5) {
+      missingData.push({
+        domain: 'LIVE_GROUNDING',
+        description: 'Chưa gắn nguồn trích dẫn trực tiếp từ Catalog hoặc Knowledge Graph cho truy vấn này.',
+        impact: 'Giảm độ chắc chắn định lượng; nên dựa vào nguyên tắc an toàn không tự bịa số liệu.'
+      });
+    }
+
+    // C. Tự chọn chiến lược giải quyết phù hợp
+    let selectedStrategy = 'DIRECT_CONVERSATION_WITH_MEMORY';
+    if (String(toolUsed).includes('consult_sales_engine') || /(giá|mua|máy|tư vấn|báo giá|triệu|ngân sách)/i.test(qLower)) {
+      selectedStrategy = evidenceSources.length > 0 ? 'CATALOG_GROUNDED_SALES_CONSULTATION' : 'CATEGORY_ALTERNATIVE_CONSULTATION';
+    } else if (String(toolUsed).includes('expert_council')) {
+      selectedStrategy = 'MULTI_SPECIALIST_COUNCIL_SYNTHESIS';
+    } else if (missingData.length > 1 && evidenceSources.length === 0) {
+      selectedStrategy = 'HONEST_CLARIFICATION_AND_DATA_GATHERING';
+    }
+
+    let reasoningWhy = `Chọn chiến lược ${selectedStrategy} vì nhận diện truy vấn thuộc nhóm "${toolUsed || 'general_reasoning'}", có ${evidenceSources.length} nguồn đối chứng, ${memoryFacts.length} ký ức ngữ cảnh và ${contradictions.length} mâu thuẫn cần xử lý.`;
+
+    // D. Phân tích sâu bằng LLM thật (khi bật useLlm & có API Key)
+    if (useLlm && process.env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY.includes('your_')) {
+      try {
+        const prompt = `Bạn là Module Siêu nhận thức G9 (Meta-Cognition). Hãy tự kiểm tra lập luận sau bằng JSON thuần:
+Câu hỏi khách: "${query}"
+Câu trả lời dự kiến: "${String(draftReply || '').slice(0, 500)}"
+Công cụ đã dùng: "${toolUsed}"
+Số nguồn dữ liệu thật: ${evidenceSources.length} | Mâu thuẫn phát hiện: ${contradictions.length}
+
+Trả về JSON đúng các trường:
+{
+  "reasoningWhy": "Giải thích ngắn 1-2 câu tại sao chọn kết luận và chiến lược này",
+  "detectedLogicalFlaws": ["mâu thuẫn hoặc lỗ hổng nếu có, để mảng rỗng [] nếu hợp lý"],
+  "missingDataNotes": ["dữ liệu nào đang thiếu nếu cần hỏi thêm, để [] nếu đủ"],
+  "recommendedStrategy": "tên chiến lược phù hợp nhất"
+}`;
+        const rawJson = await callGemini(prompt, { jsonMode: true, temperature: 0.1, maxOutputTokens: 320 });
+        if (rawJson) {
+          const parsed = JSON.parse(rawJson);
+          if (parsed.reasoningWhy) reasoningWhy = parsed.reasoningWhy;
+          if (Array.isArray(parsed.detectedLogicalFlaws)) {
+            parsed.detectedLogicalFlaws.forEach((f) => {
+              if (f && typeof f === 'string') {
+                contradictions.push({ type: 'LLM_SELF_CRITIQUE', topic: 'Reasoning Audit', resolution: f });
+              }
+            });
+          }
+          if (Array.isArray(parsed.missingDataNotes)) {
+            parsed.missingDataNotes.forEach((m) => {
+              if (m && typeof m === 'string') {
+                missingData.push({ domain: 'LLM_GAP_CHECK', description: m, impact: 'Cần làm rõ để nâng độ chính xác.' });
+              }
+            });
+          }
+          if (parsed.recommendedStrategy) selectedStrategy = parsed.recommendedStrategy;
+        }
+      } catch {
+        // Giữ kết quả phân tích xác định nếu Gemini trả về JSON lỗi hoặc mạng chậm
+      }
+    }
+
+    // E. Tính độ tin cậy thực tế từ bằng chứng (0.40 - 0.98)
+    let confidence = 0.62;
+    confidence += Math.min(evidenceSources.length * 0.08, 0.24);
+    confidence += Math.min(memoryFacts.length * 0.03, 0.09);
+    if (contradictions.length > 0) confidence -= Math.min(contradictions.length * 0.06, 0.15);
+    if (missingData.length > 0) confidence -= Math.min(missingData.length * 0.04, 0.12);
+    const confidenceScore = Math.max(0.35, Math.min(0.98, Math.round(confidence * 100) / 100));
+    const groundingVerified = evidenceSources.length > 0 || memoryFacts.length > 0 || missingData.length === 0;
+    const latencyMs = Date.now() - startMs;
+
+    try {
+      await db.run(
+        `INSERT INTO g9_metacognition_traces (
+          trace_id, conversation_id, org_id, query_text, response_preview,
+          reasoning_why, contradictions_json, missing_data_json,
+          selected_strategy, confidence_score, grounding_verified, latency_ms, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          traceId,
+          conversationId,
+          orgId,
+          String(query || '').slice(0, 500),
+          String(draftReply || '').slice(0, 300),
+          reasoningWhy,
+          JSON.stringify(contradictions),
+          JSON.stringify(missingData),
+          selectedStrategy,
+          confidenceScore,
+          groundingVerified ? 1 : 0,
+          latencyMs,
+          new Date().toISOString()
+        ]
+      );
+    } catch {
+      // Non-blocking audit persistence
+    }
+
+    return {
+      success: true,
+      traceId,
+      reasoningWhy,
+      contradictionsFound: contradictions,
+      missingData,
+      selectedStrategy,
+      confidenceScore,
+      groundingVerified,
+      latencyMs
+    };
+  }
+
+  static async getRecentTraces(orgId = 'org_default', limit = 20) {
+    try {
+      const rows = await db.all(
+        'SELECT * FROM g9_metacognition_traces WHERE org_id = ? ORDER BY created_at DESC LIMIT ?',
+        [orgId, limit]
+      );
+      return (rows || []).map((r) => ({
+        traceId: r.trace_id,
+        conversationId: r.conversation_id,
+        queryText: r.query_text,
+        reasoningWhy: r.reasoning_why,
+        contradictions: JSON.parse(r.contradictions_json || '[]'),
+        missingData: JSON.parse(r.missing_data_json || '[]'),
+        selectedStrategy: r.selected_strategy,
+        confidenceScore: r.confidence_score,
+        groundingVerified: Boolean(r.grounding_verified),
+        latencyMs: r.latency_ms,
+        createdAt: r.created_at
+      }));
+    } catch {
+      return [];
+    }
   }
 }
 

@@ -521,6 +521,32 @@ export class CentralBrainService {
         orgId: params?.orgId || 'org_default',
         toolsUsed: res.toolsUsed || []
       });
+
+      try {
+        const evidenceSources = [];
+        if (res.recommendedProduct) evidenceSources.push({ sourceType: 'CATALOG', id: res.recommendedProduct.name });
+        if (Array.isArray(res.citations)) evidenceSources.push(...res.citations);
+        const trace = await MetacognitionEngine.reflectAndVerify({
+          query: (params?.message || '').trim(),
+          draftReply: res.reply || '',
+          evidenceSources,
+          toolUsed: (res.toolsUsed || []).join(','),
+          conversationId: params?.conversationId,
+          orgId: params?.orgId || 'org_default',
+          useLlm: false
+        });
+        if (trace?.traceId) {
+          res.metaCognition = {
+            traceId: trace.traceId,
+            selectedStrategy: trace.selectedStrategy,
+            confidenceScore: trace.confidenceScore,
+            groundingVerified: trace.groundingVerified
+          };
+          res.toolsUsed = [...new Set([...(res.toolsUsed || []), 'g9_metacognition_verified'])];
+        }
+      } catch {
+        // Non-blocking meta-cognition trace hook
+      }
     }
 
     return res;

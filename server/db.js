@@ -1166,6 +1166,37 @@ export async function initDatabase() {
         verified_by TEXT,
         created_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS g9_metacognition_traces (
+        trace_id TEXT PRIMARY KEY,
+        conversation_id TEXT,
+        org_id TEXT DEFAULT 'org_default',
+        query_text TEXT,
+        response_preview TEXT,
+        reasoning_why TEXT,
+        contradictions_json TEXT,
+        missing_data_json TEXT,
+        selected_strategy TEXT,
+        confidence_score REAL,
+        grounding_verified INTEGER DEFAULT 1,
+        latency_ms INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS g10_agent_plans (
+        plan_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        conversation_id TEXT,
+        goal_text TEXT NOT NULL,
+        steps_json TEXT NOT NULL,
+        execution_log_json TEXT,
+        status TEXT NOT NULL DEFAULT 'INITIALIZED',
+        approval_action_id TEXT,
+        progress_percent INTEGER DEFAULT 0,
+        error_message TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
   } catch (err) {
     console.error('[MIGRATION ERROR] Enterprise 4-Pillar tables error:', err);

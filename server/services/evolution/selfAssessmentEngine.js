@@ -73,7 +73,7 @@ export class SelfAssessmentEngine {
       auditLogsCount
     ] = await Promise.all([
       safeCount('products', 'is_active = 1'),
-      safeCount('knowledge_docs', "status = 'APPROVED'"),
+      safeCount('knowledge_documents', "lower(status) = 'approved'"),
       safeCount('ai_memories'),
       safeCount('ai_memory_episodes'),
       safeCount('ai_memory_contradictions'),

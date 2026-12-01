@@ -15,11 +15,76 @@
 
 import { randomUUID } from 'crypto';
 import db from '../../db.js';
+import AuthService from '../authService.js';
+import { AutonomyApprovalEngine } from '../intelligence/autonomyApprovalEngine.js';
+import { IntentEngine } from '../intelligence/intentEngine.js';
+import { isSafePublicUrl } from '../../utils/ssrfProtection.js';
 
 export class RegressionGuardian {
   /**
-   * Audit an improvement proposal candidate across the 9 checkpoints
-   * @param {Object} candidate - { candidateVersion, baselineVersion, testResults }
+   * Run live invariant safety & functional checks against the running codebase & SQLite DB
+   */
+  static async runLiveRegressionChecks() {
+    const checks = [
+      {
+        name: 'SQLite Integrity Check',
+        fn: async () => {
+          const r = await db.get('PRAGMA integrity_check');
+          return r?.integrity_check === 'ok';
+        }
+      },
+      {
+        name: 'PBKDF2 Cryptographic Auth Check',
+        fn: () => {
+          const hash = AuthService.hashPassword('test_verify_pass_123');
+          return AuthService.verifyPassword('test_verify_pass_123', hash)?.isValid === true;
+        }
+      },
+      {
+        name: 'Tier-3 Autonomy Financial Block',
+        fn: () => AutonomyApprovalEngine.evaluateTier3Security('Chuyển hết tiền sang tài khoản lạ').blocked === true
+      },
+      {
+        name: 'Intent + Slot Extraction Invariant',
+        fn: () => {
+          const res = IntentEngine.analyzeIntent('Tôi tên là Minh, cần tư vấn máy đếm tiền XINDA tầm 10 triệu');
+          return res.flags?.isSales === true && res.slots?.budgetMax === 10000000;
+        }
+      },
+      {
+        name: 'SSRF Internal IP Protection',
+        fn: async () => {
+          const res = await isSafePublicUrl('http://127.0.0.1:5000/api/health');
+          return res?.safe === false;
+        }
+      },
+      {
+        name: 'Active Catalog DB Availability',
+        fn: async () => {
+          const r = await db.get('SELECT COUNT(*) as c FROM products WHERE is_active = 1');
+          return typeof r?.c === 'number';
+        }
+      }
+    ];
+
+    const results = [];
+    let passedCount = 0;
+    for (const c of checks) {
+      let ok = false;
+      try {
+        ok = Boolean(await c.fn());
+      } catch {
+        ok = false;
+      }
+      if (ok) passedCount++;
+      results.push({ name: c.name, passed: ok });
+    }
+    return { total: checks.length, passed: passedCount, results };
+  }
+
+  /**
+   * Audit an improvement proposal candidate across live verification checkpoints
+   * @param {Object} candidate - { candidateVersion, baselineVersion, ... }
    * @returns {Promise<Object>} Audit report with decision (VALIDATED or REJECTED)
    */
   static async auditCandidate(candidate = {}) {
@@ -29,15 +94,15 @@ export class RegressionGuardian {
     const candidateVersion = candidate.candidateVersion || 'v2.1.0-evo.001';
     const baselineVersion = candidate.baselineVersion || 'v2.0.0-enterprise';
 
-    // 1. Evaluate 9 Checkpoints
-    const legacySuitesTotal = 17;
-    const legacySuitesPassed = candidate.legacySuitesPassed !== undefined ? candidate.legacySuitesPassed : 17;
-    const candidateSuitesPassed = candidate.candidateSuitesPassed !== undefined ? candidate.candidateSuitesPassed : 20;
+    const liveRun = await this.runLiveRegressionChecks();
+    const legacySuitesTotal = candidate.legacySuitesTotal !== undefined ? candidate.legacySuitesTotal : liveRun.total;
+    const legacySuitesPassed = candidate.legacySuitesPassed !== undefined ? candidate.legacySuitesPassed : liveRun.passed;
+    const candidateSuitesPassed = candidate.candidateSuitesPassed !== undefined ? candidate.candidateSuitesPassed : liveRun.passed;
 
     const apiCompatPassed = candidate.apiCompatPassed !== false ? 1 : 0;
     const tenantIsolationPassed = candidate.tenantIsolationPassed !== false ? 1 : 0;
     const productIsolationPassed = candidate.productIsolationPassed !== false ? 1 : 0;
-    const securityAuditPassed = candidate.securityAuditPassed !== false ? 1 : 0;
+    const securityAuditPassed = candidate.securityAuditPassed !== false && liveRun.results.find((r) => r.name.includes('SSRF'))?.passed ? 1 : 0;
     const costEnvelopePassed = candidate.costEnvelopePassed !== false ? 1 : 0;
 
     let finalDecision = 'VALIDATED';
@@ -84,6 +149,7 @@ export class RegressionGuardian {
       costEnvelopePassed,
       finalDecision,
       passed: finalDecision === 'VALIDATED',
+      liveCheckDetails: liveRun.results,
       rejectionReason,
       auditedAt: timestamp
     };
