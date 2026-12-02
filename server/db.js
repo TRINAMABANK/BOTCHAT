@@ -1336,6 +1336,20 @@ export async function initDatabase() {
         analysis_json TEXT,
         created_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS seo_knowledge_articles (
+        id TEXT PRIMARY KEY,
+        slug TEXT UNIQUE NOT NULL,
+        title TEXT NOT NULL,
+        category TEXT DEFAULT 'Kiến thức Chuyên gia',
+        summary TEXT,
+        content_markdown TEXT NOT NULL,
+        faq_json TEXT,
+        related_field TEXT,
+        is_published INTEGER DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
     `);
   } catch (err) {
     console.error('[MIGRATION ERROR] Enterprise 4-Pillar tables error:', err);

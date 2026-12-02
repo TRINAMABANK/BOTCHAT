@@ -27,6 +27,7 @@ import AuthService from './services/authService.js';
 import { isSafePublicUrl } from './utils/ssrfProtection.js';
 import { CrmLeadService } from './services/crmLeadService.js';
 import { LivingMemoryConsolidator } from './services/intelligence/livingMemoryConsolidator.js';
+import SeoEngine from './services/seoEngine.js';
 
 dotenv.config();
 
@@ -1217,6 +1218,88 @@ app.post('/api/system/sync-living-brain', requireAdmin, async (req, res) => {
     res.json(report);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// -----------------------------------------------------------------------------
+// 5B. DYNAMIC SEO & AI SEARCH (GEO) ENDPOINTS (0-DONG ORGANIC TRAFFIC ENGINE)
+// -----------------------------------------------------------------------------
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send(SeoEngine.renderRobotsTxt());
+});
+
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    const xml = await SeoEngine.renderSitemapXml();
+    res.type('application/xml').send(xml);
+  } catch (err) {
+    res.status(500).type('text/plain').send('Error generating sitemap');
+  }
+});
+
+app.get('/llms.txt', async (req, res) => {
+  try {
+    const txt = await SeoEngine.renderLlmsTxt(false);
+    res.type('text/plain; charset=utf-8').send(txt);
+  } catch {
+    res.status(500).type('text/plain').send('Error generating llms.txt');
+  }
+});
+
+app.get('/llms-full.txt', async (req, res) => {
+  try {
+    const txt = await SeoEngine.renderLlmsTxt(true);
+    res.type('text/plain; charset=utf-8').send(txt);
+  } catch {
+    res.status(500).type('text/plain').send('Error generating llms-full.txt');
+  }
+});
+
+app.get('/san-pham', async (req, res) => {
+  try {
+    const html = await SeoEngine.renderCatalogIndexHtml();
+    res.type('text/html; charset=utf-8').send(html);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
+app.get('/danh-muc/:catSlug', async (req, res, next) => {
+  try {
+    const html = await SeoEngine.renderCategoryHtml(req.params.catSlug);
+    if (!html) return next();
+    res.type('text/html; charset=utf-8').send(html);
+  } catch {
+    next();
+  }
+});
+
+app.get('/san-pham/:slug', async (req, res, next) => {
+  try {
+    const html = await SeoEngine.renderProductHtml(req.params.slug);
+    if (!html) return next();
+    res.type('text/html; charset=utf-8').send(html);
+  } catch {
+    next();
+  }
+});
+
+app.get('/kien-thuc', async (req, res) => {
+  try {
+    const html = await SeoEngine.renderKnowledgeIndexHtml();
+    res.type('text/html; charset=utf-8').send(html);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
+app.get('/kien-thuc/:slug', async (req, res, next) => {
+  try {
+    const html = await SeoEngine.renderKnowledgeArticleHtml(req.params.slug);
+    if (!html) return next();
+    res.type('text/html; charset=utf-8').send(html);
+  } catch {
+    next();
   }
 });
 

@@ -27,6 +27,7 @@ import G13AutonomousOSEngine from '../services/intelligence/g13AutonomousOSEngin
 import G14BioCognitiveEngine from '../services/intelligence/g14BioCognitiveEngine.js';
 import G15SensoryEngine from '../services/multimodal/g15SensoryEngine.js';
 import { InternalMonologueEngine } from '../services/intelligence/internalMonologueEngine.js';
+import SeoEngine from '../services/seoEngine.js';
 
 const router = express.Router();
 
@@ -548,6 +549,40 @@ router.post('/g15/audio-inspect', async (req, res) => {
       orgId: req.orgId || 'org_default',
       ...(req.body || {})
     });
+    if (!result.success) return res.status(400).json(result);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 15. Dynamic SEO & AI Search (GEO) Knowledge Publishing
+router.get('/seo/status', async (req, res) => {
+  try {
+    const data = await SeoEngine.getPublicCatalogData();
+    res.json({
+      success: true,
+      productsIndexed: data.products.length,
+      categoriesCount: data.categories.length,
+      articlesCount: data.articles.length,
+      articles: data.articles,
+      endpoints: {
+        sitemap: '/sitemap.xml',
+        robots: '/robots.txt',
+        llms: '/llms.txt',
+        llmsFull: '/llms-full.txt',
+        catalog: '/san-pham',
+        knowledge: '/kien-thuc'
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/seo/articles', async (req, res) => {
+  try {
+    const result = await SeoEngine.publishArticle(req.body || {});
     if (!result.success) return res.status(400).json(result);
     res.json(result);
   } catch (err) {

@@ -197,8 +197,21 @@ export const App = () => {
       const res = await fetch('/api/products');
       const data = await res.json();
       if (data.success) {
-        setProducts(data.products || []);
-        // Không tự ý chọn trước bất kỳ sản phẩm nào để tránh nhảy sản phẩm khi chưa hỏi
+        const loaded = data.products || [];
+        setProducts(loaded);
+        try {
+          const urlParams = new URLSearchParams(window.location.search);
+          const pid = urlParams.get('productId');
+          if (pid) {
+            const target = loaded.find((p) => String(p.id) === String(pid));
+            if (target) {
+              setSelectedProduct(target);
+              setActiveCatalogField(target.field || 'Tất cả');
+              setFieldSyncTick((t) => t + 1);
+              setIsCatalogRevealed(true);
+            }
+          }
+        } catch {}
       }
     } catch (err) {
       console.error(err);

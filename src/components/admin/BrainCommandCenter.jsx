@@ -66,6 +66,10 @@ export default function BrainCommandCenter({ authFetch }) {
   const [g15Status, setG15Status] = useState(null);
   const [g15Prompt, setG15Prompt] = useState('Kiểm tra giúp model máy và tình trạng trong ảnh');
   const [g15Result, setG15Result] = useState(null);
+  const [seoStatus, setSeoStatus] = useState(null);
+  const [seoTitle, setSeoTitle] = useState('');
+  const [seoCategory, setSeoCategory] = useState('Thiết Bị Kho Quỹ & Ngân Hàng');
+  const [seoContent, setSeoContent] = useState('');
 
   const showToast = (msg, ok = true) => {
     setToast({ msg, ok });
@@ -75,7 +79,7 @@ export default function BrainCommandCenter({ authFetch }) {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [convRes, evRes, plansRes, actRes, councilRes, g9Res, cfgRes, omniEvRes, g12Res, g13Res, g14Res, g15Res] = await Promise.all([
+      const [convRes, evRes, plansRes, actRes, councilRes, g9Res, cfgRes, omniEvRes, g12Res, g13Res, g14Res, g15Res, seoRes] = await Promise.all([
         authFetch('/api/omnichannel/conversion-stats').then((r) => r.json()).catch(() => null),
         authFetch('/api/g8/evidence?limit=10').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g10/agent/plans?limit=15').then((r) => r.json()).catch(() => null),
@@ -87,7 +91,8 @@ export default function BrainCommandCenter({ authFetch }) {
         authFetch('/api/central-brain/g12/status').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g13/status').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g14/status').then((r) => r.json()).catch(() => null),
-        authFetch('/api/central-brain/g15/status').then((r) => r.json()).catch(() => null)
+        authFetch('/api/central-brain/g15/status').then((r) => r.json()).catch(() => null),
+        authFetch('/api/central-brain/seo/status').then((r) => r.json()).catch(() => null)
       ]);
 
       if (convRes?.success) setConversion(convRes);
@@ -100,6 +105,7 @@ export default function BrainCommandCenter({ authFetch }) {
       if (g13Res?.success) setG13Status(g13Res);
       if (g14Res?.success) setG14Status(g14Res);
       if (g15Res?.success) setG15Status(g15Res);
+      if (seoRes?.success) setSeoStatus(seoRes);
       if (cfgRes?.success && cfgRes.config) {
         setOmniConfig(cfgRes.config);
         setOmniForm({
@@ -414,6 +420,34 @@ export default function BrainCommandCenter({ authFetch }) {
     reader.readAsDataURL(file);
   };
 
+  const handlePublishSeoArticle = async (useAiDraft = true) => {
+    if (!seoTitle.trim()) return showToast('Anh nhập tiêu đề chủ đề kiến thức trước ạ!', false);
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/central-brain/seo/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: seoTitle.trim(),
+          category: seoCategory,
+          contentMarkdown: seoContent.trim(),
+          useAiDraft
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setSeoTitle('');
+        setSeoContent('');
+        showToast(`🌐 Đã xuất bản lên Google & Sitemap: ${data.article?.url}`);
+        await loadAll();
+      } else {
+        showToast(data.error || 'Lỗi xuất bản bài SEO', false);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const liveTel = g8Evidence?.liveTelemetry || {};
   const funnel = conversion?.funnel || {};
   const revenue = conversion?.revenue || {};
@@ -455,7 +489,8 @@ export default function BrainCommandCenter({ authFetch }) {
           { id: 'council_g9', label: '🏛️ Hội Đồng & G9 Siêu Nhận Thức' },
           { id: 'omnichannel', label: '💬 Kênh Zalo OA & Hotline Thật' },
           { id: 'g12_g13', label: '🚀 G12–G13 Tự Trị & Chiến Lược' },
-          { id: 'g14_g15', label: '🧬 G14 Sinh Học & G15 Mắt Thật' }
+          { id: 'g14_g15', label: '🧬 G14 Sinh Học & G15 Mắt Thật' },
+          { id: 'seo_geo', label: `🌐 Google & AI Search (${seoStatus?.productsIndexed || 0} SP)` }
         ].map((t) => (
           <button
             key={t.id}
@@ -913,6 +948,71 @@ export default function BrainCommandCenter({ authFetch }) {
                   <span className="text-cyan-300 font-bold">[{ev.modality}] {ev.detected_category} {ev.detected_model ? `(${ev.detected_model})` : ''}</span>
                   <span className="text-slate-400">Conf: {Math.round((ev.confidence_score || 0) * 100)}%</span>
                 </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 7: DYNAMIC SEO & AI SEARCH (GEO) */}
+      {subTab === 'seo_geo' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white">🌐 Động Cơ Kéo Khách Google & AI Search Tự Động (0 Đồng)</h4>
+            <p className="text-xs text-slate-300">
+              Mỗi lần anh thêm sản phẩm mới vào kho hoặc xuất bản bài kiến thức dưới đây, hệ thống <strong>tự động cập nhật tức thì</strong> lên Sitemap Google, trang chi tiết sản phẩm và hồ sơ AI Search (`llms.txt`) mà không làm thay đổi giao diện Robot Chat.
+            </p>
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-cyan-500/30">
+                <div className="text-[10px] text-slate-400">Sản phẩm lên Google</div>
+                <div className="text-lg font-black text-cyan-300">{seoStatus?.productsIndexed || 0}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-amber-500/30">
+                <div className="text-[10px] text-slate-400">Nhóm ngành hàng</div>
+                <div className="text-lg font-black text-amber-300">{seoStatus?.categoriesCount || 0}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-emerald-500/30">
+                <div className="text-[10px] text-slate-400">Bài kiến thức chuyên gia</div>
+                <div className="text-lg font-black text-emerald-300">{seoStatus?.articlesCount || 0}</div>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1 text-xs">
+              <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-cyan-500/40 text-cyan-300 hover:bg-slate-800">📄 Mở sitemap.xml</a>
+              <a href="/llms.txt" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-cyan-500/40 text-cyan-300 hover:bg-slate-800">🤖 Mở llms.txt (ChatGPT/Gemini)</a>
+              <a href="/san-pham" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-emerald-300 hover:bg-slate-800">🛒 Trang Danh Mục Google</a>
+              <a href="/kien-thuc" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-amber-500/40 text-amber-300 hover:bg-slate-800">📚 Thư Viện Kiến Thức</a>
+            </div>
+          </div>
+
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white">✍️ Xuất Bản Kiến Thức Chuyên Gia Mới Lên Google</h4>
+            <input
+              value={seoTitle}
+              onChange={(e) => setSeoTitle(e.target.value)}
+              placeholder="Ví dụ: Bí quyết chọn máy đếm tiền cho tiệm vàng không sót tiền giả..."
+              className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+            />
+            <input
+              value={seoCategory}
+              onChange={(e) => setSeoCategory(e.target.value)}
+              placeholder="Nhóm chủ đề..."
+              className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+            />
+            <textarea
+              rows={3}
+              value={seoContent}
+              onChange={(e) => setSeoContent(e.target.value)}
+              placeholder="Ghi vài ý kinh nghiệm của anh (hoặc để trống bấm AI Soạn & Xuất Bản để TRÍ AI tự viết chuẩn SEO rồi đăng lên web)..."
+              className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white"
+            />
+            <button onClick={() => handlePublishSeoArticle(true)} disabled={loading} className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-cyan-400 text-slate-950 font-bold text-xs">
+              🚀 Soạn & Xuất Bản Lên Google + AI Search Ngay
+            </button>
+            <div className="space-y-1.5 max-h-36 overflow-y-auto pt-1">
+              {(seoStatus?.articles || []).map((a) => (
+                <a key={a.id} href={`/kien-thuc/${a.slug}`} target="_blank" rel="noreferrer" className="block p-2 rounded-lg bg-slate-900/70 border border-slate-800 text-[11px] text-cyan-300 hover:border-cyan-400">
+                  📰 {a.title}
+                </a>
               ))}
             </div>
           </div>
