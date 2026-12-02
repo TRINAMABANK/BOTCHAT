@@ -15,12 +15,14 @@ import { RecurringScheduleEngine } from './recurringScheduleEngine.js';
 import { FollowUpEngine } from './followUpEngine.js';
 import { DailyBriefingEngine } from './dailyBriefingEngine.js';
 import { MultiChannelNotificationEngine } from './multiChannelNotificationEngine.js';
+import { G14BioCognitiveEngine } from '../intelligence/g14BioCognitiveEngine.js';
 import { db } from '../../db.js';
 
 let daemonInterval = null;
 let isProcessing = false;
 let lastMorningBriefingDate = null;
 let lastEveningRecapDate = null;
+let lastSleepCycleDate = null;
 
 export class SmartSchedulerDaemon {
   /**
@@ -146,6 +148,22 @@ export class SmartSchedulerDaemon {
     const todayStr = now.toISOString().slice(0, 10);
     const hour = now.getHours();
     const minute = now.getMinutes();
+
+    // 02:00 AM Nightly G14 Biological Sleep Consolidation & Synaptic Pruning
+    if (hour === 2 && minute < 15 && lastSleepCycleDate !== todayStr) {
+      lastSleepCycleDate = todayStr;
+      console.log(`[SMART SCHEDULER DAEMON] Running G14 Nightly Sleep Cycle for ${todayStr}...`);
+      const sleepRes = await G14BioCognitiveEngine.runSleepCycle({ orgId: 'org_default', actor: 'G14_NIGHTLY_DAEMON' }).catch(() => null);
+      if (sleepRes?.success) {
+        await MultiChannelNotificationEngine.sendNotification({
+          userId: 'owner_tri',
+          title: '🧬 Báo cáo Giấc ngủ & Tiến hóa Não G14',
+          content: sleepRes.briefingMarkdown,
+          priority: 'NORMAL',
+          channels: ['IN_APP']
+        });
+      }
+    }
 
     // 08:00 AM Morning Briefing
     if (hour === 8 && minute < 15 && lastMorningBriefingDate !== todayStr) {

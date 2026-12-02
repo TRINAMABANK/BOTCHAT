@@ -59,6 +59,13 @@ export default function BrainCommandCenter({ authFetch }) {
   const [g12Result, setG12Result] = useState(null);
   const [g13Status, setG13Status] = useState(null);
   const [g13CycleResult, setG13CycleResult] = useState(null);
+  const [g14Status, setG14Status] = useState(null);
+  const [g14SleepResult, setG14SleepResult] = useState(null);
+  const [g14Query, setG14Query] = useState('Khách chê máy đếm tiền Xinda đắt hơn chỗ khác 1 triệu, làm sao chốt giữ giá?');
+  const [g14Sys2Result, setG14Sys2Result] = useState(null);
+  const [g15Status, setG15Status] = useState(null);
+  const [g15Prompt, setG15Prompt] = useState('Kiểm tra giúp model máy và tình trạng trong ảnh');
+  const [g15Result, setG15Result] = useState(null);
 
   const showToast = (msg, ok = true) => {
     setToast({ msg, ok });
@@ -68,7 +75,7 @@ export default function BrainCommandCenter({ authFetch }) {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [convRes, evRes, plansRes, actRes, councilRes, g9Res, cfgRes, omniEvRes, g12Res, g13Res] = await Promise.all([
+      const [convRes, evRes, plansRes, actRes, councilRes, g9Res, cfgRes, omniEvRes, g12Res, g13Res, g14Res, g15Res] = await Promise.all([
         authFetch('/api/omnichannel/conversion-stats').then((r) => r.json()).catch(() => null),
         authFetch('/api/g8/evidence?limit=10').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g10/agent/plans?limit=15').then((r) => r.json()).catch(() => null),
@@ -78,7 +85,9 @@ export default function BrainCommandCenter({ authFetch }) {
         authFetch('/api/omnichannel/config').then((r) => r.json()).catch(() => null),
         authFetch('/api/omnichannel/events?limit=20').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g12/status').then((r) => r.json()).catch(() => null),
-        authFetch('/api/central-brain/g13/status').then((r) => r.json()).catch(() => null)
+        authFetch('/api/central-brain/g13/status').then((r) => r.json()).catch(() => null),
+        authFetch('/api/central-brain/g14/status').then((r) => r.json()).catch(() => null),
+        authFetch('/api/central-brain/g15/status').then((r) => r.json()).catch(() => null)
       ]);
 
       if (convRes?.success) setConversion(convRes);
@@ -89,6 +98,8 @@ export default function BrainCommandCenter({ authFetch }) {
       if (g9Res?.success) setG9Traces(g9Res.traces || []);
       if (g12Res?.success) setG12Status(g12Res);
       if (g13Res?.success) setG13Status(g13Res);
+      if (g14Res?.success) setG14Status(g14Res);
+      if (g15Res?.success) setG15Status(g15Res);
       if (cfgRes?.success && cfgRes.config) {
         setOmniConfig(cfgRes.config);
         setOmniForm({
@@ -341,6 +352,68 @@ export default function BrainCommandCenter({ authFetch }) {
     }
   };
 
+  const handleRunG14Sleep = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/central-brain/g14/sleep-cycle', { method: 'POST', body: '{}' });
+      const data = await res.json();
+      if (data.success) {
+        setG14SleepResult(data);
+        showToast(`🌙 Chu kỳ Ngủ & Tỉa Synap G14 (${data.cycleId}) hoàn tất!`);
+        await loadAll();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRunG14Deliberate = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/central-brain/g14/deliberate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: g14Query, useLlm: true })
+      });
+      const data = await res.json();
+      if (data.success) setG14Sys2Result(data);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleUploadG15Vision = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = '';
+    const reader = new FileReader();
+    reader.onload = async () => {
+      setLoading(true);
+      try {
+        const res = await authFetch('/api/central-brain/g15/vision-inspect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            dataUrl: String(reader.result || ''),
+            fileName: file.name,
+            userPrompt: g15Prompt
+          })
+        });
+        const data = await res.json();
+        setG15Result(data);
+        if (data.success) {
+          showToast(`👁️ G15 Vision (${data.usedRealVision ? 'Gemini AI' : 'Heuristic'}) đã phân tích xong ảnh ${file.name}`);
+          await loadAll();
+        } else {
+          showToast(data.error || 'Lỗi đọc ảnh', false);
+        }
+      } finally {
+        setLoading(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const liveTel = g8Evidence?.liveTelemetry || {};
   const funnel = conversion?.funnel || {};
   const revenue = conversion?.revenue || {};
@@ -381,7 +454,8 @@ export default function BrainCommandCenter({ authFetch }) {
           { id: 'g10_autonomy', label: `🤖 Duyệt G10 & Tự Hành Động (${autonomyActions.filter((a) => a.status === 'PENDING_CONFIRMATION').length})` },
           { id: 'council_g9', label: '🏛️ Hội Đồng & G9 Siêu Nhận Thức' },
           { id: 'omnichannel', label: '💬 Kênh Zalo OA & Hotline Thật' },
-          { id: 'g12_g13', label: '🚀 G12–G13 Tự Trị & Chiến Lược' }
+          { id: 'g12_g13', label: '🚀 G12–G13 Tự Trị & Chiến Lược' },
+          { id: 'g14_g15', label: '🧬 G14 Sinh Học & G15 Mắt Thật' }
         ].map((t) => (
           <button
             key={t.id}
@@ -748,6 +822,96 @@ export default function BrainCommandCenter({ authFetch }) {
                 <div key={o.outbox_id} className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 flex justify-between text-[11px]">
                   <span className="text-cyan-300 font-bold">{o.event_type} ({o.outbox_id})</span>
                   <span className="text-amber-300">{o.status}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: G14 BIO-COGNITIVE & G15 MULTIMODAL VISION/VOICE */}
+      {subTab === 'g14_g15' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-bold text-sm text-white flex items-center gap-2"><Brain size={16} className="text-fuchsia-400" /> G14: Bộ Não Sinh Học (Dopamine · Ngủ Đêm · Đa Nhánh)</h4>
+              <button onClick={handleRunG14Sleep} disabled={loading} className="px-3.5 py-2 rounded-xl bg-fuchsia-500 text-slate-950 text-xs font-bold">🌙 Ngủ & Tỉa Synap Ngay</button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-emerald-500/30">
+                <div className="text-[10px] text-slate-400">Dopamine (+)</div>
+                <div className="text-base font-black text-emerald-300">+{g14Status?.summary?.dopamineTotal || 0}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-rose-500/30">
+                <div className="text-[10px] text-slate-400">Pain Sửa Sai (-)</div>
+                <div className="text-base font-black text-rose-300">-{g14Status?.summary?.painTotal || 0}</div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-900/70 border border-cyan-500/30">
+                <div className="text-[10px] text-slate-400">Gu Khách / Chu kỳ ngủ</div>
+                <div className="text-base font-black text-cyan-300">{g14Status?.summary?.profilesCount || 0} / {g14Status?.summary?.sleepCyclesCount || 0}</div>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <input value={g14Query} onChange={(e) => setG14Query(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white" />
+              <button onClick={handleRunG14Deliberate} disabled={loading} className="px-3.5 py-2 rounded-xl bg-cyan-400 text-slate-950 text-xs font-bold">Tư Duy 3 Nhánh</button>
+            </div>
+
+            {g14Sys2Result && (
+              <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-400/30 text-xs space-y-1">
+                <div className="font-bold text-cyan-300">Mode: {g14Sys2Result.mode} · Chọn: {g14Sys2Result.selectedBranch?.angle}</div>
+                {(g14Sys2Result.branches || []).map((b, i) => (
+                  <div key={i} className="text-slate-300 text-[11px]">• [{b.id}] {b.angle} (Chốt: {b.conversionScore}, Rủi ro: {b.hallucinationRisk})</div>
+                ))}
+              </div>
+            )}
+
+            {g14SleepResult && (
+              <div className="p-3 rounded-xl bg-fuchsia-500/10 border border-fuchsia-400/30 text-xs whitespace-pre-line text-fuchsia-100">
+                {g14SleepResult.briefingMarkdown}
+              </div>
+            )}
+
+            <div className="text-xs font-bold text-slate-300">Lịch sử Chu Kỳ Ngủ & Hồ Sơ Gu Khách ({(g14Status?.profiles || []).length}):</div>
+            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+              {(g14Status?.sleepCycles || []).slice(0, 3).map((c) => (
+                <div key={c.cycle_id} className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 text-[11px] whitespace-pre-line text-slate-300">{c.briefing_markdown}</div>
+              ))}
+              {(g14Status?.profiles || []).slice(0, 5).map((p) => (
+                <div key={p.profile_id} className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 flex justify-between text-[11px]">
+                  <span className="text-white font-semibold">{p.customer_key}</span>
+                  <span className="text-cyan-300">{p.style_preference} · {p.budget_sensitivity}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white flex items-center gap-2"><Zap size={16} className="text-cyan-300" /> G15: Mắt Thật (Gemini Vision) & Giọng Nói Đa Giác Quan</h4>
+            <div className="flex flex-wrap gap-2 items-center">
+              <input value={g15Prompt} onChange={(e) => setG15Prompt(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white" />
+              <label className="cursor-pointer px-3.5 py-2 rounded-xl bg-emerald-400 text-slate-950 text-xs font-bold hover:bg-emerald-300">
+                📷 Tải Ảnh Máy/Lỗi Test
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleUploadG15Vision} className="hidden" />
+              </label>
+            </div>
+
+            {g15Result && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs space-y-1">
+                <div className="font-bold text-emerald-300">
+                  {g15Result.usedRealVision ? '✅ Gemini Vision Live' : 'ℹ️ Heuristic Fallback'} · Model: {g15Result.detectedModel || 'Chưa rõ'} · Lỗi: {g15Result.hardwareErrorCode || 'Không'}
+                </div>
+                <div className="text-slate-100 whitespace-pre-line">{g15Result.replyText || g15Result.error}</div>
+              </div>
+            )}
+
+            <div className="text-xs font-bold text-slate-300">Nhật ký Giác Quan G15 (Vision: {g15Status?.visionCount || 0} · Voice: {g15Status?.voiceCount || 0}):</div>
+            <div className="space-y-1.5 max-h-52 overflow-y-auto">
+              {(g15Status?.events || []).map((ev) => (
+                <div key={ev.sensory_id} className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 text-[11px] flex justify-between gap-2">
+                  <span className="text-cyan-300 font-bold">[{ev.modality}] {ev.detected_category} {ev.detected_model ? `(${ev.detected_model})` : ''}</span>
+                  <span className="text-slate-400">Conf: {Math.round((ev.confidence_score || 0) * 100)}%</span>
                 </div>
               ))}
             </div>

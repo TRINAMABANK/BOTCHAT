@@ -69,6 +69,8 @@ import { SwarmTaskOrchestrator } from './intelligence/swarmTaskOrchestrator.js';
 import { EmbodiedRoboticsController } from './intelligence/embodiedRoboticsController.js';
 import { AutonomousAssemblyLineDaemon } from './intelligence/autonomousAssemblyLineDaemon.js';
 import { LivingMemoryConsolidator } from './intelligence/livingMemoryConsolidator.js';
+import { G14BioCognitiveEngine } from './intelligence/g14BioCognitiveEngine.js';
+import { G15SensoryEngine } from './multimodal/g15SensoryEngine.js';
 
 /**
  * Clean unwanted search engine links and placeholder citation artifacts
@@ -575,6 +577,63 @@ export class CentralBrainService {
       } catch {}
     }
 
+    // G14 Bio-Cognitive Hooks: Customer Style Profile, Dopamine/Pain Loop & Multi-Branch System 2
+    if (res && res.success) {
+      try {
+        const customerKey = params?.customerInfo?.phone || params?.userId || params?.conversationId || 'usr_anonymous';
+        const isOwner = Boolean(params?.user?.role && ['owner', 'admin', 'superadmin'].includes(String(params.user.role).toLowerCase()));
+        const profile = await G14BioCognitiveEngine.inferAndUpdateCustomerProfile({
+          orgId: params?.orgId || 'org_default',
+          customerKey,
+          message: params?.message || '',
+          isOwner
+        });
+
+        const msgText = (params?.message || '').trim();
+        if (res.leadCreated || res.leadCaptured || res.stage === 'QUOTATION_CREATED') {
+          await G14BioCognitiveEngine.recordBioFeedback({
+            orgId: params?.orgId || 'org_default',
+            conversationId: params?.conversationId,
+            customerKey,
+            signalType: 'DOPAMINE_REWARD',
+            weight: 2.0,
+            targetProcedure: res.stage || 'SALES_CONVERSION',
+            contextSummary: `Chốt mục tiêu (${res.stage || 'LEAD_CAPTURED'}): ${msgText.slice(0, 100)}`
+          });
+        } else if (/(trả lời sai|nói bậy|nhầm rồi|hiểu sai|không phải vậy)/i.test(msgText)) {
+          await G14BioCognitiveEngine.recordBioFeedback({
+            orgId: params?.orgId || 'org_default',
+            conversationId: params?.conversationId,
+            customerKey,
+            signalType: 'PAIN_CORRECTION',
+            weight: 2.0,
+            targetProcedure: res.stage || 'GENERAL_UNDERSTANDING',
+            contextSummary: `Phản hồi cần sửa: ${msgText.slice(0, 120)}`
+          });
+        }
+
+        const sys2 = await InternalMonologueEngine.deliberateAsync(
+          msgText,
+          { ...params, customerProfile: profile },
+          { useLlm: Boolean(params?.deepSystem2Llm) }
+        );
+        if (sys2?.activeSystem2) {
+          res.system2Deliberation = {
+            mode: sys2.mode,
+            selectedBranch: sys2.selectedBranch,
+            branchesCount: (sys2.branches || []).length
+          };
+          res.toolsUsed = [...new Set([...(res.toolsUsed || []), 'g14_system2_deliberation'])];
+        }
+        if (profile) {
+          res.customerProfile = {
+            style: profile.style_preference,
+            budgetSensitivity: profile.budget_sensitivity
+          };
+        }
+      } catch {}
+    }
+
     return res;
   }
 
@@ -641,6 +700,52 @@ export class CentralBrainService {
     let centralLeadCreated = null;
 
     const trimmedMsg = (message || '').trim();
+    const imageAttachment = params?.attachment?.type === 'image'
+      ? params.attachment
+      : (params?.imageDataUrl ? { type: 'image', dataUrl: params.imageDataUrl, fileName: params.fileName || 'photo.jpg' } : null);
+
+    // G15 REAL MULTIMODAL VISION HOOK (Image uploaded in chat)
+    if (imageAttachment && (imageAttachment.dataUrl || imageAttachment.imageUrl)) {
+      const visionRes = await G15SensoryEngine.inspectImageWithGemini({
+        orgId,
+        conversationId,
+        dataUrl: imageAttachment.dataUrl || null,
+        imageUrl: imageAttachment.imageUrl || null,
+        fileName: imageAttachment.fileName || 'photo.jpg',
+        userPrompt: trimmedMsg
+      });
+      if (visionRes?.success) {
+        return {
+          success: true,
+          reply: visionRes.replyText,
+          revealCatalog: Boolean(visionRes.revealCatalog),
+          recommendedField: visionRes.matchedProduct?.field || null,
+          recommendedProduct: visionRes.matchedProduct || null,
+          stage: 'G15_VISION_INSPECTED',
+          sensoryEvent: {
+            sensoryId: visionRes.sensoryId,
+            modality: 'VISION',
+            mediaUrl: visionRes.mediaUrl,
+            usedRealVision: visionRes.usedRealVision,
+            category: visionRes.category,
+            detectedModel: visionRes.detectedModel,
+            hardwareErrorCode: visionRes.hardwareErrorCode
+          },
+          citations: [{ source: 'g15_vision_engine', label: visionRes.usedRealVision ? '[G15 Gemini Vision]' : '[G15 Visual Analysis]' }],
+          toolsUsed: ['g15_sensory_vision']
+        };
+      }
+      if (visionRes?.error) {
+        return {
+          success: true,
+          reply: `Dạ em chưa đọc được ảnh anh/chị gửi vì: ${visionRes.error}. Anh/chị thử gửi lại ảnh PNG/JPG rõ nét dưới 5MB giúp em nhé ạ.`,
+          revealCatalog: false,
+          stage: 'G15_VISION_ERROR',
+          toolsUsed: ['g15_sensory_vision']
+        };
+      }
+    }
+
     if (!trimmedMsg) {
       return {
         success: true,

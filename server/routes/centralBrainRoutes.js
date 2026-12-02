@@ -24,6 +24,9 @@ import MetacognitionEngine from '../services/intelligence/metacognitionEngine.js
 import { PlanningEngine } from '../services/intelligence/planningEngine.js';
 import G12MultiAgentEngine from '../services/intelligence/g12MultiAgentEngine.js';
 import G13AutonomousOSEngine from '../services/intelligence/g13AutonomousOSEngine.js';
+import G14BioCognitiveEngine from '../services/intelligence/g14BioCognitiveEngine.js';
+import G15SensoryEngine from '../services/multimodal/g15SensoryEngine.js';
+import { InternalMonologueEngine } from '../services/intelligence/internalMonologueEngine.js';
 
 const router = express.Router();
 
@@ -464,6 +467,88 @@ router.post('/g13/outbox/dispatch', async (req, res) => {
     if (!outboxId) return res.status(400).json({ success: false, error: 'Thiếu outboxId.' });
     const result = await G13AutonomousOSEngine.dispatchOutboxEvent(outboxId, targetUrl || null);
     if (result.blocked) return res.status(403).json(result);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 13. G14 Bio-Cognitive Living Brain (Dopamine/Pain, Sleep Cycle, Multi-Branch System 2)
+router.get('/g14/status', async (req, res) => {
+  try {
+    const status = await G14BioCognitiveEngine.getBioStatus({ orgId: req.orgId || 'org_default', limit: 20 });
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/g14/feedback', async (req, res) => {
+  try {
+    const result = await G14BioCognitiveEngine.recordBioFeedback({
+      orgId: req.orgId || 'org_default',
+      ...(req.body || {})
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/g14/sleep-cycle', async (req, res) => {
+  try {
+    const result = await G14BioCognitiveEngine.runSleepCycle({
+      orgId: req.orgId || 'org_default',
+      actor: req.user?.username || 'admin'
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/g14/deliberate', async (req, res) => {
+  try {
+    const { message, useLlm = true } = req.body || {};
+    if (!message) return res.status(400).json({ success: false, error: 'Thiếu nội dung câu hỏi để suy luận System 2.' });
+    const result = await InternalMonologueEngine.deliberateAsync(message, { forceSystem2: true }, { useLlm });
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 14. G15 Multimodal Sensory Core (Gemini Vision + Voice/Audio)
+router.get('/g15/status', async (req, res) => {
+  try {
+    const status = await G15SensoryEngine.getSensoryStatus({ orgId: req.orgId || 'org_default', limit: 20 });
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/g15/vision-inspect', async (req, res) => {
+  try {
+    const result = await G15SensoryEngine.inspectImageWithGemini({
+      orgId: req.orgId || 'org_default',
+      ...(req.body || {})
+    });
+    if (result.blocked) return res.status(403).json(result);
+    if (!result.success) return res.status(400).json(result);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/g15/audio-inspect', async (req, res) => {
+  try {
+    const result = await G15SensoryEngine.inspectAudioWithGemini({
+      orgId: req.orgId || 'org_default',
+      ...(req.body || {})
+    });
+    if (!result.success) return res.status(400).json(result);
     res.json(result);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

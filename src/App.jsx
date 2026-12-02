@@ -339,8 +339,8 @@ export const App = () => {
 
 
   // Send Message to AI Sales Engine
-  const handleSendMessage = async (text, overrideProduct = null, actionType = null) => {
-    if (!text || !text.trim() || isThinking || isStreaming) return;
+  const handleSendMessage = async (text, overrideProduct = null, actionType = null, attachment = null) => {
+    if (((!text || !text.trim()) && !attachment) || isThinking || isStreaming) return;
 
     // Hủy nhận diện giọng nói nếu đang active
     if (recognizerRef.current?.isListening) {
@@ -368,6 +368,7 @@ export const App = () => {
       id: `msg_u_${Date.now()}`,
       senderType: 'user',
       content: text,
+      attachment: attachment || null,
       createdAt: new Date().toISOString()
     };
     setMessages(prev => [...prev, userMsg]);
@@ -388,6 +389,7 @@ export const App = () => {
           message: text,
           selectedProduct: prodToUse,
           actionType,
+          attachment: attachment || undefined,
           clientDevice: isMobile ? 'mobile' : 'desktop'
         })
       });

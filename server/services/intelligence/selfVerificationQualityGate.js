@@ -100,6 +100,15 @@ export class SelfVerificationQualityGate {
       factTags.push({ tag: 'DOMAIN_RELEVANCE_VERIFIED', confidence: 1.0, type: 'FACT' });
     }
 
+    // 3D. G14 Prefrontal Cortex Brake: Catch false "missing SKU" replies on generic Vietnamese words
+    const genericFalseSkuMatch = draftReply.match(/sản phẩm\s+(?:["'“]?)(hang|hàng|do|đồ|may|máy|sp|cai|cái|mua|ban|bán|khach|khách)(?:["'”]?)\s+chưa tìm thấy/i);
+    if (genericFalseSkuMatch) {
+      issues.push(`Prefrontal brake: generic Vietnamese noun "${genericFalseSkuMatch[1]}" mistaken for product SKU.`);
+      score -= 0.45;
+    } else {
+      factTags.push({ tag: 'EPISTEMIC_HUMILITY_PASS', confidence: 1.0, type: 'FACT' });
+    }
+
     // 4. Calculate Final Grade
     let confidenceGrade = 'A';
     if (score >= 0.95) {

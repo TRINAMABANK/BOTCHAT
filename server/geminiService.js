@@ -101,9 +101,11 @@ export async function callGemini(promptOrContents, options = {}) {
     const nonSys = promptOrContents.filter((m) => m.role !== 'system');
     contents = nonSys.map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }]
+      parts: Array.isArray(m.parts) && m.parts.length > 0 ? m.parts : [{ text: m.content || '' }]
     }));
   }
+
+  const timeoutMs = options.timeoutMs || 8000;
 
   const bodyPayload = {
     contents,
@@ -146,7 +148,7 @@ export async function callGemini(promptOrContents, options = {}) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(bodyPayload),
-        signal: AbortSignal.timeout(8000)
+        signal: AbortSignal.timeout(timeoutMs)
       });
 
       if (!res.ok) {

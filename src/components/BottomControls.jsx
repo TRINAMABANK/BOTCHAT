@@ -25,7 +25,9 @@ export const BottomControls = ({
   focusTick = 0
 }) => {
   const [inputText, setInputText] = useState('');
+  const [attachedImage, setAttachedImage] = useState(null);
   const inputRef = useRef(null);
+  const fileInputRef = useRef(null);
 
   // 1. Tự động focus con trỏ chuột ngay khi khách hàng vừa vào webapp
   useEffect(() => {
@@ -68,11 +70,51 @@ export const BottomControls = ({
 
   const displayInputValue = isListening && interimText ? interimText : inputText;
 
+  const readImageFile = (file) => {
+    if (!file || !file.type?.startsWith('image/')) return;
+    if (file.size > 5 * 1024 * 1024) {
+      alert('Ảnh vượt quá giới hạn 5MB. Vui lòng chọn ảnh nhỏ hơn ạ.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setAttachedImage({
+        type: 'image',
+        fileName: file.name || 'photo.jpg',
+        dataUrl: String(reader.result || '')
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) readImageFile(file);
+    e.target.value = '';
+  };
+
+  const handlePaste = (e) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type?.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          readImageFile(file);
+        }
+        break;
+      }
+    }
+  };
+
   const handleSubmit = (e) => {
     e?.preventDefault();
-    if (!inputText.trim() || isThinking || isStreaming) return;
-    onSendMessage(inputText.trim());
+    if ((!inputText.trim() && !attachedImage) || isThinking || isStreaming) return;
+    const msgOut = inputText.trim() || 'Nhờ TRÍ AI kiểm tra hình ảnh này giúp em';
+    onSendMessage(msgOut, undefined, null, attachedImage);
     setInputText('');
+    setAttachedImage(null);
   };
 
   const handleKeyDown = (e) => {
@@ -143,7 +185,32 @@ export const BottomControls = ({
       )}
 
       {/* 3. CHAT INPUT CAPSULE BAR */}
+      {attachedImage && (
+        <div className="mb-2 px-3 py-2 rounded-2xl bg-[#081736]/95 border border-cyan-400/50 flex items-center justify-between gap-2 w-fit max-w-full">
+          <div className="flex items-center gap-2 min-w-0">
+            <img src={attachedImage.dataUrl} alt={attachedImage.fileName} className="w-10 h-10 rounded-lg object-cover border border-cyan-500/40" />
+            <div className="text-xs text-cyan-200 truncate max-w-[200px]">
+              👁️ G15 Vision: <span className="text-white font-semibold">{attachedImage.fileName}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAttachedImage(null)}
+            className="text-slate-400 hover:text-rose-400 text-xs font-bold px-1.5"
+            title="Xóa ảnh đính kèm"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <div className="flex items-center w-full">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          onChange={handleFileChange}
+          className="hidden"
+        />
         <form
           onSubmit={handleSubmit}
           className={`w-full flex items-center space-x-2.5 px-4 py-2.5 rounded-full bg-[#06122d]/95 border transition-all backdrop-blur-xl ${
@@ -165,16 +232,18 @@ export const BottomControls = ({
             value={displayInputValue}
             onChange={(e) => setInputText(e.target.value)}
             onKeyDown={handleKeyDown}
+            onPaste={handlePaste}
             placeholder={placeholderText}
             disabled={isThinking || isStreaming}
             className="flex-1 bg-transparent text-xs sm:text-sm text-slate-100 placeholder-slate-400 outline-none"
           />
 
-          {/* Attachment Icon */}
+          {/* Attachment Icon (G15 Vision) */}
           <button
             type="button"
-            className="text-slate-400 hover:text-cyan-300 p-1 flex-shrink-0 transition-colors"
-            title="Đính kèm tệp tin"
+            onClick={() => fileInputRef.current?.click()}
+            className={`p-1 flex-shrink-0 transition-colors ${attachedImage ? 'text-cyan-300' : 'text-slate-400 hover:text-cyan-300'}`}
+            title="Gửi ảnh máy, mã lỗi hoặc hóa đơn (G15 Vision)"
           >
             <Paperclip size={18} />
           </button>
@@ -209,7 +278,7 @@ export const BottomControls = ({
           {/* Send Button */}
           <button
             type="submit"
-            disabled={!inputText.trim() || isThinking || isStreaming || isListening}
+            disabled={(!inputText.trim() && !attachedImage) || isThinking || isStreaming || isListening}
             className="flex items-center space-x-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-bold text-xs sm:text-sm shadow-[0_0_15px_rgba(0,240,255,0.4)] disabled:opacity-40 disabled:cursor-not-allowed transition-all flex-shrink-0 active:scale-95"
           >
             <Send size={13} className="fill-slate-950" />

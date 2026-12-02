@@ -371,6 +371,13 @@ export const HumanoidChatCard = ({
                         : 'bg-[#0A1633]/90 text-slate-100 border border-cyan-500/30 rounded-tl-none backdrop-blur-sm'
                     }`}
                   >
+                    {(msg.attachment?.dataUrl || msg.attachment?.mediaUrl) && (
+                      <img
+                        src={msg.attachment.dataUrl || msg.attachment.mediaUrl}
+                        alt={msg.attachment.fileName || 'Hình ảnh đính kèm'}
+                        className="mb-2 max-h-44 rounded-xl border border-cyan-400/40 object-contain"
+                      />
+                    )}
                     <div className="whitespace-pre-wrap break-words leading-relaxed">
                       {isUser ? msg.content : renderFormattedText(msg.content)}
                     </div>

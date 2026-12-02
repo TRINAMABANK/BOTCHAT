@@ -546,7 +546,7 @@ app.post('/api/upload/image', requireAdmin, (req, res) => {
 // -----------------------------------------------------------------------------
 app.post('/api/chat/message', optionalAuth, async (req, res) => {
   try {
-    const { conversationId, message, selectedProduct, actionType, customerInfo, clientDevice, orgId } = req.body;
+    const { conversationId, message, selectedProduct, actionType, customerInfo, clientDevice, orgId, attachment, imageDataUrl, fileName } = req.body;
 
     const result = await CentralBrainService.processChat({
       conversationId,
@@ -556,6 +556,9 @@ app.post('/api/chat/message', optionalAuth, async (req, res) => {
       customerInfo,
       clientDevice,
       orgId,
+      attachment,
+      imageDataUrl,
+      fileName,
       user: req.user
     });
 

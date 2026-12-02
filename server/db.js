@@ -1286,6 +1286,56 @@ export async function initDatabase() {
         created_at TEXT NOT NULL,
         dispatched_at TEXT
       );
+
+      CREATE TABLE IF NOT EXISTS g14_reward_signals (
+        signal_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        conversation_id TEXT,
+        customer_key TEXT,
+        signal_type TEXT NOT NULL,
+        weight REAL DEFAULT 1.0,
+        target_procedure TEXT,
+        context_summary TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS g14_customer_profiles (
+        profile_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        customer_key TEXT UNIQUE,
+        style_preference TEXT DEFAULT 'WARM_CONSULTATIVE',
+        budget_sensitivity TEXT DEFAULT 'BALANCED',
+        notes_json TEXT,
+        dopamine_score REAL DEFAULT 0,
+        pain_score REAL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS g14_sleep_cycles (
+        cycle_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        cycle_date TEXT NOT NULL,
+        episodes_reviewed INTEGER DEFAULT 0,
+        positive_patterns_learned INTEGER DEFAULT 0,
+        negative_patterns_pruned INTEGER DEFAULT 0,
+        stale_memories_decayed INTEGER DEFAULT 0,
+        briefing_markdown TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS g15_sensory_events (
+        sensory_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        conversation_id TEXT,
+        modality TEXT NOT NULL,
+        media_url TEXT,
+        detected_category TEXT,
+        detected_model TEXT,
+        detected_error_code TEXT,
+        confidence_score REAL DEFAULT 0.0,
+        analysis_json TEXT,
+        created_at TEXT NOT NULL
+      );
     `);
   } catch (err) {
     console.error('[MIGRATION ERROR] Enterprise 4-Pillar tables error:', err);
