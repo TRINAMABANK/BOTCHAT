@@ -977,6 +977,7 @@ export default function BrainCommandCenter({ authFetch }) {
               </div>
             </div>
             <div className="flex flex-wrap gap-2 pt-1 text-xs">
+              <a href="/bo-nao-tri-ai" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-fuchsia-400/50 text-fuchsia-300 hover:bg-slate-800">🧠 Trang Đàm Phán Bộ Não</a>
               <a href="/sitemap.xml" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-cyan-500/40 text-cyan-300 hover:bg-slate-800">📄 Mở sitemap.xml</a>
               <a href="/llms.txt" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-cyan-500/40 text-cyan-300 hover:bg-slate-800">🤖 Mở llms.txt (ChatGPT/Gemini)</a>
               <a href="/san-pham" target="_blank" rel="noreferrer" className="px-3 py-1.5 rounded-lg bg-slate-900 border border-emerald-500/40 text-emerald-300 hover:bg-slate-800">🛒 Trang Danh Mục Google</a>

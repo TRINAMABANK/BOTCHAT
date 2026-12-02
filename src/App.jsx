@@ -50,6 +50,7 @@ export const App = () => {
   const [fieldSyncTick, setFieldSyncTick] = useState(0);
   const skipStreamingRef = useRef(false);
   const recognizerRef = useRef(null);
+  const consumedAskParamRef = useRef(false);
   const [interimText, setInterimText] = useState('');
   const [voiceAlert, setVoiceAlert] = useState(null);
 
@@ -167,6 +168,21 @@ export const App = () => {
     fetchProducts();
     fetchStats();
   }, []);
+
+  // Auto-trigger ?ask= prompt once when navigating from SEO landing pages (/bo-nao-tri-ai, /kien-thuc/...)
+  useEffect(() => {
+    if (!conversationId || consumedAskParamRef.current) return;
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const askPrompt = urlParams.get('ask');
+      if (askPrompt && askPrompt.trim()) {
+        consumedAskParamRef.current = true;
+        setTimeout(() => {
+          handleSendMessage(askPrompt.trim(), undefined, null);
+        }, 250);
+      }
+    } catch {}
+  }, [conversationId]);
 
   // Persist Messages in current session only (chỉ giữ nguyên khi chưa thoát webapp)
   useEffect(() => {

@@ -8,6 +8,7 @@ import assert from 'assert';
 import http from 'http';
 import db, { initDatabase } from '../server/db.js';
 import AuthService from '../server/services/authService.js';
+import CentralBrainService from '../server/services/centralBrainService.js';
 
 const { default: app } = await import('../server/index.js');
 
@@ -95,6 +96,22 @@ try {
     } finally {
       await db.run('DELETE FROM seo_knowledge_articles WHERE id = ?', [data.article.id]);
     }
+  });
+
+  await runTest('4. /bo-nao-tri-ai landing page & chat negotiation handler work seamlessly for Brain Acquisition leads', async () => {
+    const brainHtml = await fetch(`${baseUrl}/bo-nao-tri-ai`).then((r) => r.text());
+    assert(brainHtml.includes('SoftwareApplication') && brainHtml.includes('0982441446'));
+
+    const sitemap = await fetch(`${baseUrl}/sitemap.xml`).then((r) => r.text());
+    assert(sitemap.includes('/bo-nao-tri-ai'));
+
+    const chatRes = await CentralBrainService.processChat({
+      conversationId: 'conv_brain_buy_test',
+      message: 'Tôi muốn đàm phán mua bộ não TRÍ AI về triển khai cho công ty'
+    });
+    assert.strictEqual(chatRes.success, true);
+    assert.strictEqual(chatRes.stage, 'BRAIN_ACQUISITION_NEGOTIATION');
+    assert(chatRes.reply.includes('0982441446') && !chatRes.reply.includes('chưa tìm thấy trong dữ liệu'));
   });
 } finally {
   server.close();

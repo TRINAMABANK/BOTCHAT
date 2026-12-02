@@ -770,6 +770,34 @@ export class CentralBrainService {
       };
     }
 
+    // 0A-2. TRÍ AI BRAIN ACQUISITION / LICENSING NEGOTIATION HANDLER
+    const normalizedBrainMsg = trimmedMsg.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+    const isBrainAcquisitionAsk = /(?:mua|thue|chuyen\s+giao|dam\s+phan|hop\s+tac|dau\s+tu|trien\s+khai|so\s+huu|gia|bao\s+nhieu).*(?:bo\s+nao|chatbot|he\s+thong\s+tri\s+ai|phan\s+mem\s+tri\s+ai|tro\s+ly\s+ai)/i.test(normalizedBrainMsg)
+      && !/(?:may dem tien|ket sat|laptop|may in|panasonic|xinda|modul|glory|xiudun)/i.test(normalizedBrainMsg);
+    if (isBrainAcquisitionAsk) {
+      return {
+        success: true,
+        reply: [
+          'Dạ cảm ơn anh/chị đã quan tâm đàm phán mua hoặc triển khai **Bộ Não AI Bán Hàng Tự Động TRÍ AI (G1–G15)** do **Anh Quang Nhựt Trí** sáng lập ạ!',
+          '',
+          '🔹 **Năng lực thực chiến đã chạy sẵn trong Bộ Não TRÍ AI:**',
+          '- **Tư duy đa nhánh & Trí nhớ sống (G1–G14):** Hiểu sâu ngữ cảnh tiếng Việt, tự kiểm chứng giá từ dữ liệu thật (không bịa), nhớ gu từng khách và có chu kỳ tự học mỗi đêm.',
+          '- **Mắt thật G15 Gemini Vision & Voice:** Khách gửi ảnh chụp thiết bị, mã lỗi hoặc hóa đơn là nhận diện và khớp kho ngay.',
+          '- **Đa kênh 24/7 + Dashboard CEO:** Đồng bộ Web Robot 3D, Zalo OA, Tổng đài Hotline, tự lập báo giá VAT 10% và chốt Lead SĐT về Telegram cho chủ doanh nghiệp.',
+          '',
+          '🤝 **Hình thức hợp tác linh hoạt:** Triển khai riêng theo ngành hàng công ty, chuyển giao toàn bộ hệ thống làm chủ, hoặc hợp tác phân phối – mức đầu tư sẽ được **Anh Quang Nhựt Trí** trao đổi và đàm phán trực tiếp theo quy mô thực tế.',
+          '',
+          '👉 Anh/chị vui lòng để lại **Họ tên + Số điện thoại (hoặc Zalo)** cùng ngành hàng bên mình ngay tại đây để em chuyển lịch đàm phán trực tiếp cho **Anh Trí (Hotline/Zalo: 0982441446)** liên hệ ngay nhé ạ!'
+        ].join('\n'),
+        revealCatalog: false,
+        recommendedField: null,
+        recommendedProduct: null,
+        stage: 'BRAIN_ACQUISITION_NEGOTIATION',
+        citations: [{ source: 'seo_brain_landing', label: '[Bộ Não TRÍ AI G1–G15: quangnhuttri.com/bo-nao-tri-ai]' }],
+        toolsUsed: ['brain_acquisition_concierge']
+      };
+    }
+
     // 0. CONTEXT ENGINE: Resolve user & role context (OWNER vs STAFF vs CUSTOMER) & Co-references
     const userContext = ContextEngine.resolveUserContext(params);
     params.userContext = userContext;

@@ -205,6 +205,11 @@ export class SalesEngineAdapter {
       return false;
     }
 
+    // Brain Acquisition / Licensing / Enterprise AI Chatbot purchase negotiation
+    if (/(?:mua|thuê|thue|chuyển\s+giao|chuyen\s+giao|đàm\s+phán|dam\s+phan|hợp\s+tác|hop\s+tac|đầu\s+tư|dau\s+tu|triển\s+khai|trien\s+khai|giá|gia).*(?:bộ\s+não|bo\s+nao|chatbot|hệ\s+thống\s+trí\s+ai|he\s+thong\s+tri\s+ai|phần\s+mềm\s+ai|phan\s+mem\s+ai|trợ\s+lý\s+ai)/i.test(lower + ' ' + normalized)) {
+      return false;
+    }
+
     // Casual activity exclusions that accidentally mention desks or coffee
     if (/(?:ngồi vào bàn|ngoi vao ban|dọn bàn|don ban|dọn dẹp bàn|don dep ban|lau bàn|lau ban)\b/i.test(lower)) {
       return false;

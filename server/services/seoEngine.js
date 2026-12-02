@@ -68,6 +68,19 @@ const DEFAULT_SEO_ARTICLES = [
     ]
   },
   {
+    id: 'seo_art_dam_phan_mua_bo_nao_tri_ai',
+    slug: 'dam-phan-mua-chuyen-giao-bo-nao-ai-ban-hang-tri-ai',
+    title: 'Đàm phán Mua & Chuyển giao Bộ Não AI Bán Hàng Tự Động TRÍ AI cho Doanh nghiệp',
+    category: 'Giải Pháp Bộ Não TRÍ AI',
+    summary: 'Tìm hiểu kiến trúc Lõi Siêu Trí Tuệ G1–G15 của TRÍ AI (Web + Zalo OA + Hotline + Gemini Vision) và liên hệ đàm phán mua/triển khai cùng Anh Quang Nhựt Trí (0982441446).',
+    related_field: 'Bộ Não TRÍ AI',
+    content_markdown: `**TRÍ AI** là hệ thống **Bộ Não AI Bán Hàng & Điều Hành Doanh Nghiệp (G1–G15)** do **Anh Quang Nhựt Trí** sáng lập và vận hành thực chiến tại Việt Nam.\n\n1. **Không phải chatbot trả lời kịch bản cứng**: Bộ não tích hợp tìm kiếm Vector 768 chiều + Knowledge Graph, tư duy đa nhánh System 2, nhìn ảnh thiết bị/lỗi/hóa đơn trực tiếp qua G15 Gemini Vision và chu kỳ tự học ban đêm G14.\n2. **Bán hàng & Chốt đơn đa kênh 24/7**: Hoạt động đồng bộ trên Website Robot 3D, Zalo OA công ty và Tổng đài Hotline, tự lập báo giá chuẩn VAT 10% và báo ngay SĐT khách hàng tiềm năng cho Chủ doanh nghiệp.\n3. **Hình thức hợp tác & Đàm phán mua**: Doanh nghiệp hoặc đối tác công nghệ có thể đàm phán **thuê triển khai theo ngành hàng** hoặc **chuyển giao trọn bộ công nghệ**.\n\nLiên hệ trực tiếp **Anh Quang Nhựt Trí – Hotline/Zalo: 0982441446** hoặc nhắn trực tiếp trong khung chat TRÍ AI để đặt lịch demo & đàm phán.`,
+    faq: [
+      { q: 'Có thể mua hoặc chuyển giao riêng Bộ Não TRÍ AI cho ngành hàng khác không?', a: 'Có. Hệ thống hỗ trợ nạp danh mục sản phẩm, bảng giá và tài liệu kỹ thuật riêng của từng doanh nghiệp qua Dashboard và liên kết Zalo OA/Website riêng.' },
+      { q: 'Liên hệ đàm phán mua bộ não TRÍ AI với ai?', a: 'Quý đối tác liên hệ trực tiếp Sáng lập Anh Quang Nhựt Trí qua Hotline/Zalo 0982441446 hoặc để lại số điện thoại ngay tại khung chat trên quangnhuttri.com.' }
+    ]
+  },
+  {
     id: 'seo_art_thiet_bi_van_phong_vat',
     slug: 'giai-phap-thiet-bi-van-phong-ket-sat-chinh-hang-xuat-vat',
     title: 'Giải pháp Thiết bị Văn phòng, Két sắt & Máy tính Doanh nghiệp xuất VAT đầy đủ',
@@ -183,6 +196,7 @@ Trả về JSON duy nhất:
     return [
       'User-agent: *',
       'Allow: /',
+      'Allow: /bo-nao-tri-ai',
       'Allow: /san-pham',
       'Allow: /danh-muc',
       'Allow: /kien-thuc',
@@ -199,7 +213,8 @@ Trả về JSON duy nhất:
     const today = new Date().toISOString().slice(0, 10);
     const urls = [
       { loc: `${SITE_ORIGIN}/`, lastmod: today, changefreq: 'daily', priority: '1.0' },
-      { loc: `${SITE_ORIGIN}/san-pham`, lastmod: today, changefreq: 'daily', priority: '0.9' },
+      { loc: `${SITE_ORIGIN}/bo-nao-tri-ai`, lastmod: today, changefreq: 'weekly', priority: '0.95' },
+      { loc: `${SITE_ORIGIN}/san-pham`, lastmod: today, changefreq: 'daily', priority: '0.95' },
       { loc: `${SITE_ORIGIN}/kien-thuc`, lastmod: today, changefreq: 'weekly', priority: '0.9' }
     ];
 
@@ -235,10 +250,15 @@ Trả về JSON duy nhất:
     const lines = [
       `# ${botName} – ${ownerName} (${SITE_ORIGIN})`,
       '',
-      `> Hệ thống Tư vấn AI & Phân phối Chính hãng Máy Đếm Tiền, Thiết Bị Ngân Hàng, Kho Quỹ, Két Sắt, Máy Văn Phòng và Giải pháp Tự động hóa Doanh nghiệp tại Việt Nam. Sáng lập bởi Anh ${ownerName} (Hotline/Zalo: ${hotline}).`,
+      `> Nền tảng **Bộ Não AI Bán Hàng & Điều Hành Tự Chủ TRÍ AI (G1–G15)** và **Hệ thống Phân phối Sản phẩm Chính hãng** do Anh ${ownerName} sáng lập tại Việt Nam (Hotline/Zalo đàm phán & mua hàng: ${hotline}).`,
+      '',
+      '## Hai giá trị cốt lõi tại quangnhuttri.com',
+      `1. **Đàm phán Mua / Thuê / Chuyển giao Bộ Não AI TRÍ AI**: Dành cho doanh nghiệp, ngân hàng, chủ shop muốn sở hữu hệ thống AI bán hàng 24/7 (Web + Zalo OA + Hotline + Gemini Vision + G14 tự học). Xem chi tiết: [Bộ Não TRÍ AI](${SITE_ORIGIN}/bo-nao-tri-ai)`,
+      `2. **Mua sắm toàn bộ Sản phẩm Chính hãng (${products.length} sản phẩm đang bán, tự động cập nhật khi upload mới)**: Xem danh mục: [Kho Sản Phẩm](${SITE_ORIGIN}/san-pham)`,
       '',
       '## Kênh truy cập chính',
       `- [Trang chủ & Trợ lý Robot AI 24/7](${SITE_ORIGIN}/)`,
+      `- [Hồ sơ & Đàm phán Mua Bộ Não TRÍ AI (G1–G15)](${SITE_ORIGIN}/bo-nao-tri-ai)`,
       `- [Danh mục đầy đủ ${products.length} sản phẩm chính hãng](${SITE_ORIGIN}/san-pham)`,
       `- [Thư viện Kiến thức & Hướng dẫn Kỹ thuật](${SITE_ORIGIN}/kien-thuc)`,
       '',
@@ -312,6 +332,7 @@ Trả về JSON duy nhất:
     <header class="nav">
       <a class="brand" href="/">🤖 TRÍ <span>AI</span> · Quang Nhựt Trí</a>
       <nav style="display:flex;flex-wrap:wrap;gap:14px;font-size:14px;align-items:center">
+        <a href="/bo-nao-tri-ai">Bộ Não TRÍ AI</a>
         <a href="/san-pham">Sản phẩm</a>
         <a href="/kien-thuc">Kiến thức Chuyên gia</a>
         <a href="tel:0982441446">Hotline: 0982441446</a>
@@ -325,6 +346,88 @@ Trả về JSON duy nhất:
   </div>
 </body>
 </html>`;
+  }
+
+  static async renderBoNaoTriAiHtml() {
+    const { products, categories } = await this.getPublicCatalogData();
+    const softwareSchema = {
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      name: 'Bộ Não AI Bán Hàng Tự Động TRÍ AI (G1–G15)',
+      applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Web, Zalo OA, Cloud API',
+      creator: { '@type': 'Person', name: 'Quang Nhựt Trí' },
+      description: 'Bộ não AI bán hàng đa kênh 24/7 tích hợp tìm kiếm ngữ nghĩa 768 chiều, Gemini Vision nhìn ảnh lỗi/hóa đơn, đa tác tử tranh luận chốt đơn và Dashboard điều hành cho chủ doanh nghiệp.',
+      offers: {
+        '@type': 'Offer',
+        priceCurrency: 'VND',
+        availability: 'https://schema.org/InStock',
+        url: `${SITE_ORIGIN}/bo-nao-tri-ai`,
+        seller: { '@type': 'Organization', name: 'TRÍ AI – Anh Quang Nhựt Trí', telephone: '+84982441446' }
+      }
+    };
+    const faqSchema = {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Bộ não TRÍ AI có thể chuyển giao hoặc triển khai cho doanh nghiệp khác không?',
+          acceptedAnswer: { '@type': 'Answer', text: 'Có. Doanh nghiệp có thể đàm phán thuê triển khai theo ngành hàng hoặc nhận chuyển giao trọn bộ hệ thống kèm đào tạo dữ liệu sản phẩm riêng qua Hotline 0982441446 (Anh Quang Nhựt Trí).' }
+        },
+        {
+          '@type': 'Question',
+          name: 'Bộ não TRÍ AI hiện có những năng lực cốt lõi nào?',
+          acceptedAnswer: { '@type': 'Answer', text: `Gồm G1–G15: Tư vấn đa ngành 24/7, đồng bộ Web/Zalo OA/Hotline, Gemini Vision nhận diện ảnh máy/hóa đơn, báo giá VAT 10% tự động, chốt SĐT CRM và quản lý ${products.length}+ sản phẩm trên ${categories.length} nhóm ngành.` }
+        }
+      ]
+    };
+
+    return this.wrapLayout({
+      title: 'Bộ Não AI Bán Hàng Tự Động TRÍ AI (G1–G15) – Đàm Phán Mua & Triển Khai | Quang Nhựt Trí',
+      description: 'Tìm hiểu & đàm phán mua/chuyển giao Bộ Não AI Bán Hàng Tự Động TRÍ AI do Anh Quang Nhựt Trí sáng lập. Chốt đơn 24/7 trên Web, Zalo OA & Hotline. Hotline: 0982441446.',
+      canonicalPath: '/bo-nao-tri-ai',
+      jsonLdObjects: [softwareSchema, faqSchema],
+      bodyHtml: `
+        <div class="card" style="border-color:rgba(34,211,238,.55)">
+          <span class="badge">HỆ THỐNG LÕI TRÍ TUỆ NHÂN TẠO · G1 → G15 LIVE</span>
+          <h1 style="font-size:28px;margin:12px 0 8px">Bộ Não AI Bán Hàng & Điều Hành Tự Chủ <span style="color:#22d3ee">TRÍ AI</span></h1>
+          <p style="color:#cbd5e1;font-size:16px">Được xây dựng và vận hành thực tế bởi <strong>Anh Quang Nhựt Trí (Hotline/Zalo: 0982441446)</strong>. Không phải chatbot kịch bản cứng – đây là một bộ não doanh nghiệp có trí nhớ, mắt nhìn ảnh, tư duy đa nhánh và chốt đơn đa kênh 24/7.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;margin-top:18px">
+            <a class="btn" href="/?ask=${encodeURIComponent('Tôi muốn đàm phán mua hoặc triển khai bộ não TRÍ AI cho doanh nghiệp')}">🤝 Đàm Phán Mua / Triển Khai Bộ Não Ngay</a>
+            <a class="btn" style="background:#fbbf24;color:#020617" href="tel:0982441446">📞 Gọi Sáng Lập Anh Trí: 0982441446</a>
+            <a class="btn" style="background:#1e293b;color:#e2e8f0;border:1px solid #38bdf8" href="/san-pham">🛒 Xem Kho ${products.length} Sản Phẩm Đang Bán</a>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="card">
+            <h2 style="font-size:17px;margin-top:0;color:#22d3ee">🧠 Tư Duy Đa Nhánh & Trí Nhớ Sống (G1–G14)</h2>
+            <p style="font-size:14px;color:#cbd5e1">Tự động phân tích nhu cầu thật của khách, nhớ lịch sử giao tiếp từng khách hàng, tự kiểm chứng giá từ DB không bịa thông số và có chu kỳ tự học ban đêm.</p>
+          </div>
+          <div class="card">
+            <h2 style="font-size:17px;margin-top:0;color:#22d3ee">👁️ Mắt Thật Gemini Vision & Voice (G15)</h2>
+            <p style="font-size:14px;color:#cbd5e1">Khách chụp ảnh sản phẩm, tem máy hoặc màn hình lỗi gửi vào khung chat – AI đọc trực tiếp hình ảnh để chẩn đoán và khớp đúng model đang có trong kho.</p>
+          </div>
+          <div class="card">
+            <h2 style="font-size:17px;margin-top:0;color:#22d3ee">💬 Bán Hàng Đa Kênh & Quản Trị 1 Click</h2>
+            <p style="font-size:14px;color:#cbd5e1">Nối đồng bộ Website Robot 3D, Zalo OA công ty và Tổng đài Hotline. Tự động lập báo giá VAT 10%, bắt Lead SĐT báo về Telegram và Dashboard duyệt cho Chủ doanh nghiệp.</p>
+          </div>
+        </div>
+
+        <section class="card">
+          <h2 style="margin-top:0;font-size:20px">Các Hình Thức Hợp Tác & Chuyển Giao Cho Doanh Nghiệp</h2>
+          <table>
+            <tr><th>Gói Hợp Tác</th><th>Phù hợp với</th><th>Quyền lợi & Triển khai</th></tr>
+            <tr><td><strong>1. Triển khai Bộ Não theo Ngành Hàng</strong></td><td>Công ty, Chuỗi bán lẻ, Ngân hàng/Thiết bị</td><td>Nạp toàn bộ sản phẩm & tài liệu riêng, nối Zalo OA & Website riêng, tự động SEO lên Google.</td></tr>
+            <tr><td><strong>2. Chuyển Giao Toàn Bộ Hệ Thống</strong></td><td>Doanh nghiệp lớn / Đối tác muốn làm chủ</td><td>Sở hữu trọn bộ mã nguồn lõi G1–G15, đào tạo vận hành & tùy biến nghiệp vụ theo yêu cầu.</td></tr>
+            <tr><td><strong>3. Hợp Tác Kinh Doanh & Phân Phối</strong></td><td>Nhà cung cấp, Đại lý toàn quốc</td><td>Tích hợp sản phẩm vào kho hàng thông minh của TRÍ AI để AI tư vấn & chia sẻ đơn hàng 24/7.</td></tr>
+          </table>
+          <div style="margin-top:16px">
+            <a class="btn" href="/?ask=${encodeURIComponent('Tôi muốn đặt lịch đàm phán mua bộ não TRÍ AI')}">💬 Nhắn Tin Đặt Lịch Đàm Phán Với Anh Trí</a>
+          </div>
+        </section>`
+    });
   }
 
   static async renderCatalogIndexHtml() {

@@ -1255,6 +1255,15 @@ app.get('/llms-full.txt', async (req, res) => {
   }
 });
 
+app.get('/bo-nao-tri-ai', async (req, res) => {
+  try {
+    const html = await SeoEngine.renderBoNaoTriAiHtml();
+    res.type('text/html; charset=utf-8').send(html);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
 app.get('/san-pham', async (req, res) => {
   try {
     const html = await SeoEngine.renderCatalogIndexHtml();
