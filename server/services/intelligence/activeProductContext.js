@@ -522,11 +522,11 @@ export class ActiveProductContext {
 
     // 4. If explicitProductName provided (and not a generic stop-word)
     const cleanExplicit = (explicitProductName || '')
-      .replace(/(cho tôi|cho em|cho anh|cho chị|cho mình|báo giá|bảng báo giá|giá|xin|lập|chi tiết|giúp|nhé|nha|với|máy|sản phẩm|số lượng|so luong|sl|\b\d+\b|cái|chiếc|bộ)/gi, ' ')
+      .replace(/(cho tôi|cho em|cho anh|cho chị|cho mình|báo giá|bảng báo giá|giá|xin|lập|tạo|xuất|gửi|làm|tải|download|pdf|file|chi tiết|giúp|nhé|nha|với|máy|sản phẩm|số lượng|so luong|sl|\b(?:anh|chị|em|mình|tôi|bạn|shop|cửa hàng)\b|\b\d+\b|cái|chiếc|bộ)/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (cleanExplicit.length > 3 && !['may', 'san pham', 'chiec', 'cai'].includes(CrmLeadService.stripDiacritics(cleanExplicit).toLowerCase())) {
+    if (cleanExplicit.length >= 2 && !['may', 'san pham', 'chiec', 'cai'].includes(CrmLeadService.stripDiacritics(cleanExplicit).toLowerCase())) {
       // If explicitProductName matches active product and active has a verified price, use active directly!
       if (active && active.active_product_name && active.active_product_price > 0) {
         const explicitNorm = CrmLeadService.stripDiacritics(cleanExplicit.toLowerCase());
@@ -540,17 +540,21 @@ export class ActiveProductContext {
         }
       }
 
-      // Check catalog with flexible pattern
+      // Check catalog with flexible pattern or extractProductFromText
       if (dbInstance) {
-        const flexiblePattern = '%' + cleanExplicit.replace(/[\s\-_]+/g, '%') + '%';
-        let catMatch = await dbInstance.get(
-          'SELECT * FROM products WHERE is_active = 1 AND is_approved = 1 AND (name LIKE ? OR sku LIKE ?)',
-          [flexiblePattern, flexiblePattern]
-        );
+        const allProds = await dbInstance.all('SELECT * FROM products WHERE is_active = 1 AND is_approved = 1').catch(() => []);
+        let catMatch = this.extractProductFromText(explicitProductName, allProds) || this.extractProductFromText(cleanExplicit, allProds);
+        if (!catMatch) {
+          const flexiblePattern = '%' + cleanExplicit.replace(/[\s\-–_]+/g, '%') + '%';
+          catMatch = await dbInstance.get(
+            'SELECT * FROM products WHERE is_active = 1 AND is_approved = 1 AND (name LIKE ? OR sku LIKE ?)',
+            [flexiblePattern, flexiblePattern]
+          );
+        }
         if (!catMatch) {
           const models = CrmLeadService.extractModelCodes(cleanExplicit);
           if (models.length > 0) {
-            const mPat = '%' + models[0].replace(/[\s\-_]+/g, '%') + '%';
+            const mPat = '%' + models[0].replace(/[\s\-–_]+/g, '%') + '%';
             catMatch = await dbInstance.get(
               'SELECT * FROM products WHERE is_active = 1 AND is_approved = 1 AND (name LIKE ? OR sku LIKE ?)',
               [mPat, mPat]

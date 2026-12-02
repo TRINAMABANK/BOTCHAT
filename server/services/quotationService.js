@@ -5,8 +5,27 @@
  */
 
 import crypto from 'crypto';
+import fs from 'fs';
+import PDFDocument from 'pdfkit';
 import { db } from '../db.js';
 import { escapeHtml } from './seoEngine.js';
+
+function resolveVietnameseFontPaths() {
+  const regularCandidates = [
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    'C:\\Windows\\Fonts\\arial.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf'
+  ];
+  const boldCandidates = [
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    'C:\\Windows\\Fonts\\arialbd.ttf',
+    '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'
+  ];
+  return {
+    regular: regularCandidates.find((p) => fs.existsSync(p)) || null,
+    bold: boldCandidates.find((p) => fs.existsSync(p)) || null
+  };
+}
 
 let _runtimeFallbackQuoteSecret = null;
 async function getQuoteSigningSecret() {
@@ -205,6 +224,7 @@ export class QuotationService {
 
     const accessSig = await QuotationService.signQuoteAccess(quoteCode);
     const documentUrl = `/api/quotations/${encodeURIComponent(quoteCode)}/document?sig=${accessSig}`;
+    const pdfUrl = `/api/quotations/${encodeURIComponent(quoteCode)}/pdf?sig=${accessSig}`;
 
     // Format Markdown Table
     const markdown = QuotationService.formatQuotationMarkdown({
@@ -220,13 +240,15 @@ export class QuotationService {
       validUntil,
       hasReferencePrice,
       notes,
-      documentUrl
+      documentUrl,
+      pdfUrl
     });
 
     return {
       quoteId,
       quoteCode,
       documentUrl,
+      pdfUrl,
       customerName,
       subtotal,
       vatPercent: vatRate,
@@ -255,7 +277,8 @@ export class QuotationService {
     validUntil,
     hasReferencePrice,
     notes,
-    documentUrl
+    documentUrl,
+    pdfUrl
   }) {
     const validDateFormatted = new Date(validUntil).toLocaleDateString('vi-VN');
     const nowFormatted = new Date().toLocaleDateString('vi-VN');
@@ -290,11 +313,119 @@ export class QuotationService {
     if (notes && notes.trim()) {
       md += `\n**Ghi chú bổ sung:** ${notes.trim()}\n`;
     }
-    if (documentUrl) {
-      md += `\n📄 **Bản In / Lưu PDF Chính Thức:** [Mở Bảng Báo Giá ${quoteCode}](${documentUrl})\n`;
+    if (pdfUrl || documentUrl) {
+      md += `\n📄 **Tải Báo Giá Chính Thức:** `;
+      if (pdfUrl) md += `[⬇️ Tải file PDF (${quoteCode})](${pdfUrl}) `;
+      if (documentUrl) md += `· [👁️ Xem bản in](${documentUrl})`;
+      md += `\n`;
     }
 
     return md;
+  }
+
+  /**
+   * Generate genuine binary PDF Buffer with Vietnamese TrueType font support
+   */
+  static async renderPdfBuffer(quoteCode = '') {
+    const header = await db.get('SELECT * FROM quotations WHERE quote_code = ?', [quoteCode]);
+    if (!header) return null;
+    const items = await db.all('SELECT * FROM quotation_items WHERE quotation_id = ?', [header.id]);
+
+    const fonts = resolveVietnameseFontPaths();
+    const doc = new PDFDocument({ size: 'A4', margin: 45 });
+    const chunks = [];
+
+    return await new Promise((resolve, reject) => {
+      doc.on('data', (c) => chunks.push(c));
+      doc.on('end', () => resolve(Buffer.concat(chunks)));
+      doc.on('error', reject);
+
+      if (fonts.regular) doc.registerFont('VNRegular', fonts.regular);
+      if (fonts.bold) doc.registerFont('VNBold', fonts.bold);
+
+      const fontRegular = fonts.regular ? 'VNRegular' : 'Helvetica';
+      const fontBold = fonts.bold ? 'VNBold' : fontRegular;
+
+      const createdDate = new Date(header.created_at || Date.now()).toLocaleDateString('vi-VN');
+      const validDate = new Date(header.valid_until || Date.now()).toLocaleDateString('vi-VN');
+
+      // Header
+      doc.font(fontBold).fontSize(15).fillColor('#0369a1').text('TRÍ AI – HỆ THỐNG PHÂN PHỐI QUANG NHỰT TRÍ');
+      doc.font(fontRegular).fontSize(9.5).fillColor('#334155')
+        .text('Chuyên Máy Đếm Tiền, Thiết Bị Ngân Hàng, Văn Phòng & Giải Pháp AI')
+        .text('Hotline / Zalo: 0982 441 446  |  Website: https://quangnhuttri.com');
+
+      doc.moveTo(45, doc.y + 6).lineTo(550, doc.y + 6).strokeColor('#0284c7').lineWidth(1.5).stroke();
+      doc.moveDown(1.2);
+
+      // Title
+      doc.font(fontBold).fontSize(18).fillColor('#0f172a').text('BẢNG BÁO GIÁ CHÍNH THỨC', { align: 'center' });
+      doc.font(fontRegular).fontSize(10).fillColor('#475569')
+        .text(`Số: ${header.quote_code}   |   Ngày lập: ${createdDate}   |   Hiệu lực đến: ${validDate}`, { align: 'center' });
+      doc.moveDown(1);
+
+      // Customer info box
+      const boxTop = doc.y;
+      doc.rect(45, boxTop, 505, 48).fillAndStroke('#f8fafc', '#cbd5e1');
+      doc.fillColor('#0f172a').font(fontBold).fontSize(10)
+        .text(`Kính gửi: ${header.customer_name || 'Quý Khách Hàng'}`, 55, boxTop + 9);
+      doc.font(fontRegular).fontSize(9.5).fillColor('#334155')
+        .text(`Đơn vị: ${header.customer_company || 'Doanh nghiệp / Cá nhân'}     |     Điện thoại: ${header.customer_phone || 'Theo liên hệ trực tiếp'}`, 55, boxTop + 26);
+      doc.y = boxTop + 58;
+
+      // Table Header
+      const colX = [45, 78, 295, 345, 385, 465, 550];
+      const thY = doc.y;
+      doc.rect(45, thY, 505, 22).fill('#0284c7');
+      doc.fillColor('#ffffff').font(fontBold).fontSize(9);
+      doc.text('STT', colX[0] + 5, thY + 6, { width: 28, align: 'center' });
+      doc.text('Tên Sản Phẩm', colX[1] + 5, thY + 6, { width: 210 });
+      doc.text('ĐVT', colX[2] + 4, thY + 6, { width: 42, align: 'center' });
+      doc.text('SL', colX[3] + 4, thY + 6, { width: 32, align: 'center' });
+      doc.text('Đơn Giá', colX[4] + 4, thY + 6, { width: 72, align: 'right' });
+      doc.text('Thành Tiền', colX[5] + 4, thY + 6, { width: 78, align: 'right' });
+
+      let rowY = thY + 22;
+      (items || []).forEach((it, idx) => {
+        const nameText = `${it.product_name || 'Sản phẩm'}${it.sku ? ` (SKU: ${it.sku})` : ''}`;
+        const rowH = Math.max(24, doc.heightOfString(nameText, { width: 205 }) + 10);
+        doc.rect(45, rowY, 505, rowH).strokeColor('#cbd5e1').lineWidth(0.5).stroke();
+        doc.fillColor('#0f172a').font(fontRegular).fontSize(9);
+        doc.text(String(idx + 1), colX[0] + 5, rowY + 6, { width: 28, align: 'center' });
+        doc.font(fontBold).text(nameText, colX[1] + 5, rowY + 6, { width: 205 });
+        doc.font(fontRegular);
+        doc.text(it.unit || 'Cái', colX[2] + 4, rowY + 6, { width: 42, align: 'center' });
+        doc.text(String(it.quantity || 1), colX[3] + 4, rowY + 6, { width: 32, align: 'center' });
+        doc.text(`${Number(it.unit_price || 0).toLocaleString('vi-VN')} đ`, colX[4] + 4, rowY + 6, { width: 72, align: 'right' });
+        doc.font(fontBold).text(`${Number(it.total_price || 0).toLocaleString('vi-VN')} đ`, colX[5] + 4, rowY + 6, { width: 78, align: 'right' });
+        rowY += rowH;
+      });
+
+      doc.y = rowY + 14;
+      doc.font(fontRegular).fontSize(10).fillColor('#0f172a')
+        .text(`Cộng tiền hàng (chưa VAT):   ${Number(header.total_amount || 0).toLocaleString('vi-VN')} VNĐ`, { align: 'right' })
+        .text(`Thuế GTGT (VAT ${Number(header.vat_percent || 0)}%):   ${Number(header.vat_amount || 0).toLocaleString('vi-VN')} VNĐ`, { align: 'right' });
+      doc.moveDown(0.3);
+      doc.font(fontBold).fontSize(12).fillColor('#b45309')
+        .text(`TỔNG CỘNG THANH TOÁN:   ${Number(header.final_amount || 0).toLocaleString('vi-VN')} VNĐ`, { align: 'right' });
+
+      doc.moveDown(1.2);
+      const noteY = doc.y;
+      doc.rect(45, noteY, 505, 44).fillAndStroke('#fffbeb', '#fde68a');
+      doc.fillColor('#334155').font(fontRegular).fontSize(9)
+        .text('Điều khoản & Bảo hành: Hàng chính hãng 100%, hỗ trợ xuất hóa đơn VAT 10% đầy đủ, giao hàng và hướng dẫn tận nơi. Liên hệ xác nhận đơn: Anh Quang Nhựt Trí – Hotline/Zalo 0982 441 446.', 54, noteY + 9, { width: 487 });
+
+      doc.y = noteY + 62;
+      doc.font(fontBold).fontSize(10).fillColor('#0f172a');
+      const sigY = doc.y;
+      doc.text('ĐẠI DIỆN KHÁCH HÀNG', 70, sigY, { width: 200, align: 'center' });
+      doc.text('ĐẠI DIỆN ĐƠN VỊ BÁN HÀNG', 330, sigY, { width: 200, align: 'center' });
+      doc.font(fontRegular).fontSize(9).fillColor('#64748b');
+      doc.text('(Ký, ghi rõ họ tên)', 70, sigY + 16, { width: 200, align: 'center' });
+      doc.text('Quang Nhựt Trí · 0982 441 446', 330, sigY + 16, { width: 200, align: 'center' });
+
+      doc.end();
+    });
   }
 
   /**

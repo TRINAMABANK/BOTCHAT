@@ -607,7 +607,7 @@ app.post('/api/chat/audio', optionalAuth, async (req, res) => {
   }
 });
 
-// Official Printable / PDF Quotation Document (HMAC Signature OR Admin Protected against BOLA/IDOR)
+// Official Printable HTML Quotation Document (HMAC Signature OR Admin Protected against BOLA/IDOR)
 app.get('/api/quotations/:quoteCode/document', optionalAuth, async (req, res) => {
   try {
     const { quoteCode } = req.params;
@@ -622,6 +622,29 @@ app.get('/api/quotations/:quoteCode/document', optionalAuth, async (req, res) =>
       return res.status(404).type('text/plain').send('Không tìm thấy bảng báo giá này.');
     }
     res.type('text/html; charset=utf-8').send(html);
+  } catch (err) {
+    res.status(500).type('text/plain').send(err.message);
+  }
+});
+
+// Direct Binary .PDF Quotation File Download (HMAC Signature OR Admin Protected)
+app.get('/api/quotations/:quoteCode/pdf', optionalAuth, async (req, res) => {
+  try {
+    const { quoteCode } = req.params;
+    const { sig } = req.query;
+    const isAdminUser = Boolean(req.user?.role && ['admin', 'owner', 'superadmin'].includes(String(req.user.role).toLowerCase()));
+    const hasValidSig = await QuotationService.verifyQuoteAccess(quoteCode, String(sig || ''));
+    if (!isAdminUser && !hasValidSig) {
+      return res.status(401).json({ success: false, error: 'Thiếu quyền truy cập hoặc chữ ký xác thực báo giá PDF không hợp lệ.' });
+    }
+    const pdfBuf = await QuotationService.renderPdfBuffer(quoteCode);
+    if (!pdfBuf) {
+      return res.status(404).type('text/plain').send('Không tìm thấy bảng báo giá này.');
+    }
+    const safeCode = String(quoteCode || 'BaoGia').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="Bao-gia-${safeCode}.pdf"`);
+    res.send(pdfBuf);
   } catch (err) {
     res.status(500).type('text/plain').send(err.message);
   }

@@ -2092,12 +2092,12 @@ export class CentralBrainService {
       const qty = slots.quantity || (qtyMatch ? parseInt(qtyMatch[1]) : 1);
 
       const quoteExec = await ToolOrchestrator.executeQuotation({
-        productName: slots.productName,
+        productName: slots.productName || message,
         ordinal: slots.targetOrdinal || slots.ordinal,
         quantity: qty,
         customerInfo,
         conversationId,
-        selectedProduct,
+        selectedProduct: selectedProduct || context?.activeProductContext || null,
         db
       });
 

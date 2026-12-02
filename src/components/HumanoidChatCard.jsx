@@ -383,18 +383,31 @@ export const HumanoidChatCard = ({
                     </div>
 
                     {!isUser && (() => {
-                      const qMatch = String(msg.content || '').match(/(\/api\/quotations\/[A-Za-z0-9_-]+\/document\?sig=[a-f0-9]+)/);
-                      if (!qMatch) return null;
+                      const pdfMatch = String(msg.content || '').match(/(\/api\/quotations\/([A-Za-z0-9_-]+)\/pdf\?sig=[a-f0-9]+)/);
+                      const docMatch = String(msg.content || '').match(/(\/api\/quotations\/([A-Za-z0-9_-]+)\/document\?sig=[a-f0-9]+)/);
+                      if (!pdfMatch && !docMatch) return null;
+                      const quoteCode = pdfMatch?.[2] || docMatch?.[2] || 'BaoGia';
                       return (
-                        <div className="mt-2.5 pt-2 border-t border-amber-400/30">
-                          <a
-                            href={qMatch[1]}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-extrabold text-xs shadow-md hover:brightness-110 transition"
-                          >
-                            <span>📄 Mở & In Báo Giá Chính Thức (PDF · VAT 10%)</span>
-                          </a>
+                        <div className="mt-2.5 pt-2 border-t border-amber-400/30 flex flex-wrap gap-2">
+                          {pdfMatch && (
+                            <a
+                              href={pdfMatch[1]}
+                              download={`Bao-gia-${quoteCode}.pdf`}
+                              className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-extrabold text-xs shadow-md hover:brightness-110 transition"
+                            >
+                              <span>⬇️ Tải File Báo Giá PDF</span>
+                            </a>
+                          )}
+                          {docMatch && (
+                            <a
+                              href={docMatch[1]}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-800 border border-amber-400/50 text-amber-200 font-bold text-xs hover:bg-slate-700 transition"
+                            >
+                              <span>👁️ Xem Bản In</span>
+                            </a>
+                          )}
                         </div>
                       );
                     })()}

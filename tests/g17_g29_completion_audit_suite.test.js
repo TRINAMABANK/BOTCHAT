@@ -7,6 +7,7 @@ process.env.NODE_ENV = 'test';
 import assert from 'assert';
 import db, { initDatabase } from '../server/db.js';
 import AuthService from '../server/services/authService.js';
+import CentralBrainService from '../server/services/centralBrainService.js';
 import QuotationService from '../server/services/quotationService.js';
 import G17G29FinancialCausalEngine from '../server/services/intelligence/g17G29FinancialCausalEngine.js';
 import G15SensoryEngine from '../server/services/multimodal/g15SensoryEngine.js';
@@ -81,7 +82,28 @@ try {
       const validDoc = await fetch(`${baseUrl}${q.documentUrl}`).then((r) => r.text());
       assert(validDoc.includes('BẢNG BÁO GIÁ CHÍNH THỨC') && validDoc.includes(q.quoteCode));
       assert(!validDoc.includes('<script>xss</script>'), 'Quotation HTML must escape customer XSS');
+
+      // Also verify REAL binary .pdf download
+      assert(q.pdfUrl && q.pdfUrl.includes('/pdf?sig='), 'Quotation must include binary pdfUrl');
+      const unauthPdf = await fetch(`${baseUrl}/api/quotations/${encodeURIComponent(q.quoteCode)}/pdf`);
+      assert.strictEqual(unauthPdf.status, 401);
+
+      const pdfRes = await fetch(`${baseUrl}${q.pdfUrl}`);
+      assert.strictEqual(pdfRes.status, 200);
+      assert(pdfRes.headers.get('content-type')?.includes('application/pdf'), 'Must return application/pdf');
+      assert(pdfRes.headers.get('content-disposition')?.includes('attachment'), 'Must trigger direct file download');
+      const pdfBytes = Buffer.from(await pdfRes.arrayBuffer());
+      assert(pdfBytes.subarray(0, 5).toString('utf8') === '%PDF-', 'Response body must be a real %PDF- binary file');
+
+      // Also verify chat prompt directly resolves product & embeds pdfUrl
+      const chatQuote = await CentralBrainService.processChat({
+        conversationId: 'conv_direct_quote_pdf_test',
+        message: 'Lập báo giá máy đếm tiền MODUL NQ-2021V giúp anh'
+      });
+      assert(String(chatQuote.reply).includes('/pdf?sig='), 'Chat quotation reply MUST embed downloadable PDF URL');
     } finally {
+      await db.run("DELETE FROM quotation_items WHERE quotation_id IN (SELECT id FROM quotations WHERE conversation_id = 'conv_direct_quote_pdf_test')").catch(() => {});
+      await db.run("DELETE FROM quotations WHERE conversation_id = 'conv_direct_quote_pdf_test'").catch(() => {});
       await db.run('DELETE FROM quotation_items WHERE quotation_id = ?', [q.quoteId]);
       await db.run('DELETE FROM quotations WHERE id = ?', [q.quoteId]);
     }
