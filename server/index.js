@@ -28,6 +28,8 @@ import { isSafePublicUrl } from './utils/ssrfProtection.js';
 import { CrmLeadService } from './services/crmLeadService.js';
 import { LivingMemoryConsolidator } from './services/intelligence/livingMemoryConsolidator.js';
 import SeoEngine from './services/seoEngine.js';
+import G15SensoryEngine from './services/multimodal/g15SensoryEngine.js';
+import QuotationService from './services/quotationService.js';
 
 dotenv.config();
 
@@ -258,10 +260,14 @@ app.post('/api/settings/test-gemini', requireAdmin, async (req, res) => {
 // -----------------------------------------------------------------------------
 // 3. PRODUCT SELECTOR & PRODUCT CENTER (ADMIN + COLUMN 2)
 // -----------------------------------------------------------------------------
-app.get('/api/products', async (req, res) => {
+app.get('/api/products', optionalAuth, async (req, res) => {
   try {
     const { field, group, search } = req.query;
-    let query = 'SELECT * FROM products WHERE is_active = 1';
+    const isAdminUser = Boolean(req.user?.role && ['admin', 'owner', 'superadmin'].includes(String(req.user.role).toLowerCase()));
+    const cols = isAdminUser
+      ? 'id, field, group_name, name, slug, sku, price, cost_price, stock_qty, price_formatted, specs_json, description, image_url, is_approved, is_active, created_at, updated_at'
+      : 'id, field, group_name, name, slug, sku, price, stock_qty, price_formatted, specs_json, description, image_url, is_approved, is_active, created_at, updated_at';
+    let query = `SELECT ${cols} FROM products WHERE is_active = 1`;
     const params = [];
 
     if (field) {
@@ -385,7 +391,7 @@ app.post('/api/products/analyze-url', requireAdmin, async (req, res) => {
 
 app.post('/api/products', requireAdmin, async (req, res) => {
   try {
-    const { field, group_name, name, price, specs_json, description, image_url, is_approved } = req.body;
+    const { field, group_name, name, price, cost_price, stock_qty, specs_json, description, image_url, is_approved } = req.body;
     if (!name || !field || !group_name || price === undefined) {
       return res.status(400).json({ success: false, error: 'Thiếu thông tin sản phẩm bắt buộc (Tên, Lĩnh vực, Nhóm, Giá).' });
     }
@@ -398,14 +404,16 @@ app.post('/api/products', requireAdmin, async (req, res) => {
       slug = `${baseSlug}-${Date.now().toString().slice(-6)}`;
     }
     const priceNum = parseInt(price, 10) || 0;
+    const costNum = Math.max(0, parseInt(cost_price, 10) || 0);
+    const stockNum = stock_qty !== undefined ? Math.max(0, parseInt(stock_qty, 10) || 0) : 10;
     const priceFormatted = `${priceNum.toLocaleString('vi-VN')} ₫`;
     const now = new Date().toISOString();
 
     await db.run(`
-      INSERT INTO products (id, field, group_name, name, slug, price, price_formatted, specs_json, description, image_url, is_approved, is_active, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+      INSERT INTO products (id, field, group_name, name, slug, price, cost_price, stock_qty, price_formatted, specs_json, description, image_url, is_approved, is_active, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
     `, [
-      id, field, group_name, name, slug, priceNum, priceFormatted,
+      id, field, group_name, name, slug, priceNum, costNum, stockNum, priceFormatted,
       typeof specs_json === 'object' ? JSON.stringify(specs_json) : (specs_json || '{}'),
       description || '', image_url || 'https://images.unsplash.com/photo-1597481499750-3e6b22637e12?w=600&auto=format&fit=crop&q=80',
       is_approved !== undefined ? (is_approved ? 1 : 0) : 1,
@@ -421,9 +429,11 @@ app.post('/api/products', requireAdmin, async (req, res) => {
 app.put('/api/products/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const { field, group_name, name, price, specs_json, description, image_url, is_approved, is_active } = req.body;
+    const { field, group_name, name, price, cost_price, stock_qty, specs_json, description, image_url, is_approved, is_active } = req.body;
     const now = new Date().toISOString();
     const priceNum = price !== undefined ? parseInt(price, 10) : undefined;
+    const costNum = cost_price !== undefined ? Math.max(0, parseInt(cost_price, 10) || 0) : undefined;
+    const stockNum = stock_qty !== undefined ? Math.max(0, parseInt(stock_qty, 10) || 0) : undefined;
 
     let updateSql = 'UPDATE products SET updated_at = ?';
     const params = [now];
@@ -435,6 +445,8 @@ app.put('/api/products/:id', requireAdmin, async (req, res) => {
       updateSql += ', price = ?, price_formatted = ?';
       params.push(priceNum, `${priceNum.toLocaleString('vi-VN')} ₫`);
     }
+    if (costNum !== undefined) { updateSql += ', cost_price = ?'; params.push(costNum); }
+    if (stockNum !== undefined) { updateSql += ', stock_qty = ?'; params.push(stockNum); }
     if (specs_json !== undefined) {
       updateSql += ', specs_json = ?';
       params.push(typeof specs_json === 'object' ? JSON.stringify(specs_json) : specs_json);
@@ -572,6 +584,46 @@ app.post('/api/chat/message', optionalAuth, async (req, res) => {
     } catch (fbErr) {
       res.status(500).json({ success: false, error: err.message });
     }
+  }
+});
+
+// G15 Universal Voice Transcription Endpoint (works on iOS Safari, Cốc Cốc, Zalo Browser & Chrome)
+app.post('/api/chat/audio', optionalAuth, async (req, res) => {
+  try {
+    const { dataUrl, transcript, conversationId, orgId } = req.body || {};
+    if (!dataUrl && !transcript) {
+      return res.status(400).json({ success: false, error: 'Thiếu dữ liệu âm thanh hoặc văn bản.' });
+    }
+    const result = await G15SensoryEngine.inspectAudioWithGemini({
+      orgId: orgId || 'org_default',
+      conversationId: conversationId || null,
+      dataUrl: dataUrl || null,
+      transcript: transcript || ''
+    });
+    if (!result.success) return res.status(400).json(result);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Official Printable / PDF Quotation Document (HMAC Signature OR Admin Protected against BOLA/IDOR)
+app.get('/api/quotations/:quoteCode/document', optionalAuth, async (req, res) => {
+  try {
+    const { quoteCode } = req.params;
+    const { sig } = req.query;
+    const isAdminUser = Boolean(req.user?.role && ['admin', 'owner', 'superadmin'].includes(String(req.user.role).toLowerCase()));
+    const hasValidSig = await QuotationService.verifyQuoteAccess(quoteCode, String(sig || ''));
+    if (!isAdminUser && !hasValidSig) {
+      return res.status(401).json({ success: false, error: 'Thiếu quyền truy cập hoặc chữ ký xác thực báo giá không hợp lệ.' });
+    }
+    const html = await QuotationService.renderPrintableHtml(quoteCode);
+    if (!html) {
+      return res.status(404).type('text/plain').send('Không tìm thấy bảng báo giá này.');
+    }
+    res.type('text/html; charset=utf-8').send(html);
+  } catch (err) {
+    res.status(500).type('text/plain').send(err.message);
   }
 });
 

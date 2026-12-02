@@ -28,6 +28,7 @@ import G14BioCognitiveEngine from '../services/intelligence/g14BioCognitiveEngin
 import G15SensoryEngine from '../services/multimodal/g15SensoryEngine.js';
 import { InternalMonologueEngine } from '../services/intelligence/internalMonologueEngine.js';
 import SeoEngine from '../services/seoEngine.js';
+import G17G29FinancialCausalEngine from '../services/intelligence/g17G29FinancialCausalEngine.js';
 
 const router = express.Router();
 
@@ -584,6 +585,25 @@ router.post('/seo/articles', async (req, res) => {
   try {
     const result = await SeoEngine.publishArticle(req.body || {});
     if (!result.success) return res.status(400).json(result);
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 16. G17 Causal Intelligence & G29 Financial Net-Profit (Admin Only)
+router.get('/g17-g29/insights', async (req, res) => {
+  try {
+    const result = await G17G29FinancialCausalEngine.getExecutiveInsights({ orgId: req.orgId || 'org_default' });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/g17-g29/simulate', async (req, res) => {
+  try {
+    const result = G17G29FinancialCausalEngine.simulateCounterfactual(req.body || {});
     res.json(result);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

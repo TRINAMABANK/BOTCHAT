@@ -382,6 +382,23 @@ export const HumanoidChatCard = ({
                       {isUser ? msg.content : renderFormattedText(msg.content)}
                     </div>
 
+                    {!isUser && (() => {
+                      const qMatch = String(msg.content || '').match(/(\/api\/quotations\/[A-Za-z0-9_-]+\/document\?sig=[a-f0-9]+)/);
+                      if (!qMatch) return null;
+                      return (
+                        <div className="mt-2.5 pt-2 border-t border-amber-400/30">
+                          <a
+                            href={qMatch[1]}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-slate-950 font-extrabold text-xs shadow-md hover:brightness-110 transition"
+                          >
+                            <span>📄 Mở & In Báo Giá Chính Thức (PDF · VAT 10%)</span>
+                          </a>
+                        </div>
+                      );
+                    })()}
+
                     {msg.metadata?.leadCreated && (
                       <div className="mt-2.5 p-2 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 text-[11px] flex items-center space-x-2">
                         <CheckCircle2 size={14} className="text-emerald-400 flex-shrink-0" />

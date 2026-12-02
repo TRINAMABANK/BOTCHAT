@@ -31,7 +31,7 @@ export class G15SensoryEngine {
    */
   static parseDataUrl(dataUrl = '') {
     if (!dataUrl || typeof dataUrl !== 'string') return null;
-    const match = dataUrl.match(/^data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=]+)$/);
+    const match = dataUrl.match(/^data:([a-zA-Z0-9.+/-]+)(?:;[^,;]+)*;base64,([A-Za-z0-9+/=]+)$/);
     if (!match) return null;
     const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
     const base64Data = match[2];

@@ -106,6 +106,8 @@ export const OwnerDashboard = ({
     group_name: '',
     name: '',
     price: '',
+    cost_price: '',
+    stock_qty: '10',
     specs: '',
     description: '',
     image_url: '',
@@ -572,6 +574,8 @@ export const OwnerDashboard = ({
       group_name: p.group_name || '',
       name: p.name || '',
       price: p.price !== undefined && p.price !== null ? String(p.price) : '',
+      cost_price: p.cost_price !== undefined && p.cost_price !== null ? String(p.cost_price) : '0',
+      stock_qty: p.stock_qty !== undefined && p.stock_qty !== null ? String(p.stock_qty) : '10',
       specs: specsStr,
       description: p.description || '',
       image_url: p.image_url || '',
@@ -632,6 +636,8 @@ export const OwnerDashboard = ({
           group_name: editProdForm.group_name.trim(),
           name: editProdForm.name.trim(),
           price: parseInt(editProdForm.price, 10) || 0,
+          cost_price: Math.max(0, parseInt(editProdForm.cost_price, 10) || 0),
+          stock_qty: Math.max(0, parseInt(editProdForm.stock_qty, 10) || 0),
           specs_json: specsObj,
           description: editProdForm.description.trim(),
           image_url: editProdForm.image_url.trim(),
@@ -2734,6 +2740,33 @@ export const OwnerDashboard = ({
                   placeholder="Ví dụ: 10990000"
                   className="w-full bg-[#0a1f44] border border-cyan-500/40 rounded-xl px-3.5 py-2.5 text-amber-300 text-sm font-bold font-mono outline-none focus:border-cyan-400"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">
+                    Giá vốn nội bộ (VNĐ - Ẩn tuyệt đối với khách):
+                  </label>
+                  <input
+                    type="number"
+                    value={editProdForm.cost_price}
+                    onChange={(e) => setEditProdForm({ ...editProdForm, cost_price: e.target.value })}
+                    placeholder="Ví dụ: 7500000"
+                    className="w-full bg-[#0a1f44] border border-emerald-500/40 rounded-xl px-3.5 py-2 text-emerald-300 text-sm font-bold font-mono outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 font-bold mb-1">
+                    Số lượng tồn kho thực tế:
+                  </label>
+                  <input
+                    type="number"
+                    value={editProdForm.stock_qty}
+                    onChange={(e) => setEditProdForm({ ...editProdForm, stock_qty: e.target.value })}
+                    placeholder="Ví dụ: 10"
+                    className="w-full bg-[#0a1f44] border border-cyan-500/40 rounded-xl px-3.5 py-2 text-cyan-300 text-sm font-bold font-mono outline-none focus:border-cyan-400"
+                  />
+                </div>
               </div>
 
               <div>

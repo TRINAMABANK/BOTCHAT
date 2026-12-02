@@ -4,9 +4,37 @@
  * and maintains strict distinction between Reference vs Verified supplier pricing.
  */
 
+import crypto from 'crypto';
 import { db } from '../db.js';
+import { escapeHtml } from './seoEngine.js';
+
+let _runtimeFallbackQuoteSecret = null;
+async function getQuoteSigningSecret() {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 8) {
+    return process.env.JWT_SECRET.trim();
+  }
+  try {
+    const row = await db.get("SELECT value FROM bot_settings WHERE key = 'auth_jwt_secret'");
+    if (row?.value) return row.value;
+  } catch {}
+  if (!_runtimeFallbackQuoteSecret) {
+    _runtimeFallbackQuoteSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return _runtimeFallbackQuoteSecret;
+}
 
 export class QuotationService {
+  static async signQuoteAccess(quoteCode = '') {
+    const secret = await getQuoteSigningSecret();
+    return crypto.createHmac('sha256', secret).update(`quote:${String(quoteCode)}`).digest('hex').slice(0, 32);
+  }
+
+  static async verifyQuoteAccess(quoteCode = '', sig = '') {
+    if (!quoteCode || !sig || typeof sig !== 'string') return false;
+    const expected = await this.signQuoteAccess(quoteCode);
+    if (sig.length !== expected.length) return false;
+    return crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected));
+  }
   /**
    * Search approved crawled supplier products
    */
@@ -175,6 +203,9 @@ export class QuotationService {
       ]);
     }
 
+    const accessSig = await QuotationService.signQuoteAccess(quoteCode);
+    const documentUrl = `/api/quotations/${encodeURIComponent(quoteCode)}/document?sig=${accessSig}`;
+
     // Format Markdown Table
     const markdown = QuotationService.formatQuotationMarkdown({
       quoteCode,
@@ -188,12 +219,14 @@ export class QuotationService {
       finalAmount,
       validUntil,
       hasReferencePrice,
-      notes
+      notes,
+      documentUrl
     });
 
     return {
       quoteId,
       quoteCode,
+      documentUrl,
       customerName,
       subtotal,
       vatPercent: vatRate,
@@ -221,7 +254,8 @@ export class QuotationService {
     finalAmount,
     validUntil,
     hasReferencePrice,
-    notes
+    notes,
+    documentUrl
   }) {
     const validDateFormatted = new Date(validUntil).toLocaleDateString('vi-VN');
     const nowFormatted = new Date().toLocaleDateString('vi-VN');
@@ -256,8 +290,119 @@ export class QuotationService {
     if (notes && notes.trim()) {
       md += `\n**Ghi chú bổ sung:** ${notes.trim()}\n`;
     }
+    if (documentUrl) {
+      md += `\n📄 **Bản In / Lưu PDF Chính Thức:** [Mở Bảng Báo Giá ${quoteCode}](${documentUrl})\n`;
+    }
 
     return md;
+  }
+
+  /**
+   * Render official printable HTML/PDF quotation document (with strict HTML escaping)
+   */
+  static async renderPrintableHtml(quoteCode = '') {
+    const header = await db.get('SELECT * FROM quotations WHERE quote_code = ?', [quoteCode]);
+    if (!header) return null;
+    const items = await db.all('SELECT * FROM quotation_items WHERE quotation_id = ?', [header.id]);
+
+    const rowsHtml = (items || []).map((it, idx) => `
+      <tr>
+        <td style="text-align:center">${idx + 1}</td>
+        <td><strong>${escapeHtml(it.product_name)}</strong>${it.specs_snippet ? `<div style="font-size:12px;color:#475569;margin-top:2px">${escapeHtml(it.specs_snippet)}</div>` : ''}</td>
+        <td style="text-align:center">${escapeHtml(it.sku || 'N/A')}</td>
+        <td style="text-align:center">${escapeHtml(it.unit || 'Cái')}</td>
+        <td style="text-align:center">${Number(it.quantity || 1)}</td>
+        <td style="text-align:right">${Number(it.unit_price || 0).toLocaleString('vi-VN')} ₫</td>
+        <td style="text-align:right"><strong>${Number(it.total_price || 0).toLocaleString('vi-VN')} ₫</strong></td>
+      </tr>
+    `).join('');
+
+    const createdDate = new Date(header.created_at || Date.now()).toLocaleDateString('vi-VN');
+    const validDate = new Date(header.valid_until || Date.now()).toLocaleDateString('vi-VN');
+
+    return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bảng Báo Giá ${escapeHtml(header.quote_code)} – Quang Nhựt Trí</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f1f5f9;color:#0f172a;margin:0;padding:24px}
+    .sheet{max-width:860px;margin:0 auto;background:#fff;padding:34px 38px;border-radius:12px;box-shadow:0 8px 30px rgba(15,23,42,.08)}
+    .top{display:flex;justify-content:space-between;gap:20px;border-bottom:2px solid #0284c7;padding-bottom:16px;margin-bottom:20px;flex-wrap:wrap}
+    .brand{font-size:20px;font-weight:800;color:#0369a1}.meta{font-size:13px;color:#334155;line-height:1.55}
+    h1{text-align:center;font-size:22px;letter-spacing:.5px;margin:12px 0 6px;color:#0f172a}
+    .code{text-align:center;font-size:13px;color:#475569;margin-bottom:20px}
+    .cust{background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:12px 16px;font-size:14px;margin-bottom:18px;line-height:1.6}
+    table{width:100%;border-collapse:collapse;margin-bottom:18px;font-size:14px}
+    th,td{border:1px solid #cbd5e1;padding:9px 10px}th{background:#0284c7;color:#fff;font-weight:700}
+    .totals{margin-left:auto;max-width:360px;font-size:14px;line-height:1.8}
+    .totals .grand{font-size:18px;font-weight:800;color:#b45309;border-top:2px solid #cbd5e1;padding-top:6px;margin-top:6px}
+    .sign{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:34px;text-align:center;font-size:14px}
+    .actions{max-width:860px;margin:0 auto 14px;display:flex;justify-content:flex-end;gap:10px}
+    .btn{padding:10px 18px;border-radius:8px;border:none;font-weight:700;cursor:pointer;background:#0284c7;color:#fff;font-size:14px}
+    @media print{body{background:#fff;padding:0}.sheet{box-shadow:none;padding:10px}.actions{display:none}}
+  </style>
+</head>
+<body>
+  <div class="actions">
+    <button id="printBtn" class="btn">🖨️ In Báo Giá / Lưu File PDF</button>
+  </div>
+  <div class="sheet">
+    <div class="top">
+      <div>
+        <div class="brand">TRÍ AI – HỆ THỐNG PHÂN PHỐI QUANG NHỰT TRÍ</div>
+        <div class="meta">Chuyên Máy Đếm Tiền, Thiết Bị Ngân Hàng, Văn Phòng & Giải Pháp AI<br/>Hotline / Zalo: <strong>0982 441 446</strong> · Website: <strong>quangnhuttri.com</strong></div>
+      </div>
+      <div class="meta" style="text-align:right">
+        Ngày lập: <strong>${escapeHtml(createdDate)}</strong><br/>
+        Hiệu lực đến: <strong>${escapeHtml(validDate)}</strong>
+      </div>
+    </div>
+
+    <h1>BẢNG BÁO GIÁ CHÍNH THỨC</h1>
+    <div class="code">Số: <strong>${escapeHtml(header.quote_code)}</strong> · Trạng thái: ${escapeHtml(header.status || 'DRAFT')}</div>
+
+    <div class="cust">
+      <strong>Kính gửi:</strong> ${escapeHtml(header.customer_name || 'Quý Khách Hàng')}
+      ${header.customer_company ? ` · <strong>Đơn vị:</strong> ${escapeHtml(header.customer_company)}` : ''}
+      ${header.customer_phone ? ` · <strong>Điện thoại:</strong> ${escapeHtml(header.customer_phone)}` : ''}
+      ${header.notes ? `<div><strong>Ghi chú:</strong> ${escapeHtml(header.notes)}</div>` : ''}
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:42px">STT</th>
+          <th>Tên Sản Phẩm & Thông Số</th>
+          <th style="width:95px">SKU</th>
+          <th style="width:65px">ĐVT</th>
+          <th style="width:50px">SL</th>
+          <th style="width:125px">Đơn Giá</th>
+          <th style="width:135px">Thành Tiền</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+
+    <div class="totals">
+      <div style="display:flex;justify-content:space-between"><span>Cộng tiền hàng (chưa VAT):</span><strong>${Number(header.total_amount || 0).toLocaleString('vi-VN')} ₫</strong></div>
+      <div style="display:flex;justify-content:space-between"><span>Thuế GTGT (VAT ${Number(header.vat_percent || 0)}%):</span><strong>${Number(header.vat_amount || 0).toLocaleString('vi-VN')} ₫</strong></div>
+      <div class="grand" style="display:flex;justify-content:space-between"><span>TỔNG THANH TOÁN:</span><span>${Number(header.final_amount || 0).toLocaleString('vi-VN')} ₫</span></div>
+    </div>
+
+    <div class="meta" style="margin-top:20px;background:#fffbeb;border:1px solid #fde68a;padding:10px 14px;border-radius:8px">
+      <strong>Điều khoản & Bảo hành:</strong> Sản phẩm chính hãng, hỗ trợ xuất hóa đơn VAT 10% đầy đủ, giao hàng và hướng dẫn tận nơi. Quý khách xác nhận đơn hàng vui lòng liên hệ Hotline/Zalo <strong>0982 441 446 (Anh Quang Nhựt Trí)</strong>.
+    </div>
+
+    <div class="sign">
+      <div><strong>ĐẠI DIỆN KHÁCH HÀNG</strong><br/><span style="font-size:12px;color:#64748b">(Ký xác nhận)</span></div>
+      <div><strong>ĐẠI DIỆN ĐƠN VỊ BÁN HÀNG</strong><br/><span style="font-size:12px;color:#64748b">Quang Nhựt Trí · 0982 441 446</span></div>
+    </div>
+  </div>
+  <script>document.getElementById('printBtn').addEventListener('click', function(){ window.print(); });</script>
+</body>
+</html>`;
   }
 }
 

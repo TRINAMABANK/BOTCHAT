@@ -304,6 +304,10 @@ export async function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_products_active ON products(is_active);
   `);
 
+  // Safe schema upgrades for G29 Cost Price & Stock Inventory (kept strictly private to Admin)
+  try { await db.exec('ALTER TABLE products ADD COLUMN cost_price INTEGER DEFAULT 0'); } catch {}
+  try { await db.exec('ALTER TABLE products ADD COLUMN stock_qty INTEGER DEFAULT 10'); } catch {}
+
   // 3. Bot Settings Table
   await db.exec(`
     CREATE TABLE IF NOT EXISTS bot_settings (

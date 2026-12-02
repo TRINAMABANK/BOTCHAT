@@ -70,6 +70,9 @@ export default function BrainCommandCenter({ authFetch }) {
   const [seoTitle, setSeoTitle] = useState('');
   const [seoCategory, setSeoCategory] = useState('Thiết Bị Kho Quỹ & Ngân Hàng');
   const [seoContent, setSeoContent] = useState('');
+  const [g17G29Data, setG17G29Data] = useState(null);
+  const [simDiscount, setSimDiscount] = useState(10);
+  const [simResultG17, setSimResultG17] = useState(null);
 
   const showToast = (msg, ok = true) => {
     setToast({ msg, ok });
@@ -79,7 +82,7 @@ export default function BrainCommandCenter({ authFetch }) {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [convRes, evRes, plansRes, actRes, councilRes, g9Res, cfgRes, omniEvRes, g12Res, g13Res, g14Res, g15Res, seoRes] = await Promise.all([
+      const [convRes, evRes, plansRes, actRes, councilRes, g9Res, cfgRes, omniEvRes, g12Res, g13Res, g14Res, g15Res, seoRes, g17Res] = await Promise.all([
         authFetch('/api/omnichannel/conversion-stats').then((r) => r.json()).catch(() => null),
         authFetch('/api/g8/evidence?limit=10').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g10/agent/plans?limit=15').then((r) => r.json()).catch(() => null),
@@ -92,7 +95,8 @@ export default function BrainCommandCenter({ authFetch }) {
         authFetch('/api/central-brain/g13/status').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g14/status').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g15/status').then((r) => r.json()).catch(() => null),
-        authFetch('/api/central-brain/seo/status').then((r) => r.json()).catch(() => null)
+        authFetch('/api/central-brain/seo/status').then((r) => r.json()).catch(() => null),
+        authFetch('/api/central-brain/g17-g29/insights').then((r) => r.json()).catch(() => null)
       ]);
 
       if (convRes?.success) setConversion(convRes);
@@ -106,6 +110,7 @@ export default function BrainCommandCenter({ authFetch }) {
       if (g14Res?.success) setG14Status(g14Res);
       if (g15Res?.success) setG15Status(g15Res);
       if (seoRes?.success) setSeoStatus(seoRes);
+      if (g17Res?.success) setG17G29Data(g17Res);
       if (cfgRes?.success && cfgRes.config) {
         setOmniConfig(cfgRes.config);
         setOmniForm({
@@ -448,6 +453,27 @@ export default function BrainCommandCenter({ authFetch }) {
     }
   };
 
+  const handleRunG17Simulate = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/central-brain/g17-g29/simulate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          unitPrice: 10000000,
+          costPrice: 7200000,
+          quantity: 5,
+          proposedDiscountPercent: Number(simDiscount) || 10,
+          valueAddCostVnd: 300000
+        })
+      });
+      const data = await res.json();
+      if (data.success) setSimResultG17(data);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const liveTel = g8Evidence?.liveTelemetry || {};
   const funnel = conversion?.funnel || {};
   const revenue = conversion?.revenue || {};
@@ -490,6 +516,7 @@ export default function BrainCommandCenter({ authFetch }) {
           { id: 'omnichannel', label: '💬 Kênh Zalo OA & Hotline Thật' },
           { id: 'g12_g13', label: '🚀 G12–G13 Tự Trị & Chiến Lược' },
           { id: 'g14_g15', label: '🧬 G14 Sinh Học & G15 Mắt Thật' },
+          { id: 'g17_g29', label: '💰 G17 Nhân Quả & G29 Lãi Ròng' },
           { id: 'seo_geo', label: `🌐 Google & AI Search (${seoStatus?.productsIndexed || 0} SP)` }
         ].map((t) => (
           <button
@@ -1015,6 +1042,78 @@ export default function BrainCommandCenter({ authFetch }) {
                   📰 {a.title}
                 </a>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 8: G17 CAUSAL INTELLIGENCE & G29 FINANCIAL NET PROFIT */}
+      {subTab === 'g17_g29' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="bg-[#081736] border border-emerald-500/30 rounded-2xl p-4">
+              <div className="text-[11px] text-slate-400">Lãi ròng đã chốt (Ước tính)</div>
+              <div className="text-xl font-black text-emerald-300 mt-1">{Number(g17G29Data?.financialSummary?.estimatedConfirmedProfitVnd || 0).toLocaleString('vi-VN')} ₫</div>
+              <div className="text-[11px] text-slate-400">Biên lãi TB: {g17G29Data?.financialSummary?.estimatedAvgMarginPercent || 0}% (Sàn ≥15%)</div>
+            </div>
+            <div className="bg-[#081736] border border-amber-500/30 rounded-2xl p-4">
+              <div className="text-[11px] text-slate-400">Lãi tiềm năng từ Báo giá nháp</div>
+              <div className="text-xl font-black text-amber-300 mt-1">{Number(g17G29Data?.financialSummary?.potentialDraftProfitVnd || 0).toLocaleString('vi-VN')} ₫</div>
+              <div className="text-[11px] text-slate-400">Pipeline: {Number(g17G29Data?.financialSummary?.draftPipelineVnd || 0).toLocaleString('vi-VN')} ₫</div>
+            </div>
+            <div className="bg-[#081736] border border-cyan-500/30 rounded-2xl p-4">
+              <div className="text-[11px] text-slate-400">Giá trị kho bán lẻ / Giá vốn</div>
+              <div className="text-lg font-black text-cyan-300 mt-1">{Number(g17G29Data?.financialSummary?.totalInventoryRetailVnd || 0).toLocaleString('vi-VN')} ₫</div>
+              <div className="text-[11px] text-slate-400">Đã nhập vốn: {g17G29Data?.financialSummary?.costConfiguredCount || 0}/{g17G29Data?.financialSummary?.productsCount || 0} SP</div>
+            </div>
+            <div className="bg-[#081736] border border-rose-500/30 rounded-2xl p-4">
+              <div className="text-[11px] text-slate-400">Cảnh báo tồn kho thấp (≤3)</div>
+              <div className="text-xl font-black text-rose-300 mt-1">{g17G29Data?.financialSummary?.lowStockCount || 0} mã</div>
+              <div className="text-[11px] text-slate-400">Ẩn giá vốn 100% khỏi khách</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-2.5">
+              <h4 className="font-bold text-sm text-white">🔍 G17: Phân Tích Nguyên Nhân Gốc Mất Doanh Thu (Từ DB Thật)</h4>
+              {(g17G29Data?.causalFactors || []).length === 0 && (
+                <div className="text-xs text-emerald-300">Chưa phát hiện điểm nghẽn nghiêm trọng nào!</div>
+              )}
+              {(g17G29Data?.causalFactors || []).map((cf) => (
+                <div key={cf.causeId} className="p-3 rounded-xl bg-slate-900/75 border border-slate-800 text-xs space-y-1">
+                  <div className="font-bold text-amber-300">[{cf.severity}] {cf.cause}</div>
+                  <div className="text-slate-300">{cf.causalMechanism}</div>
+                  <div className="text-emerald-300 font-semibold">👉 Khuyến nghị: {cf.recommendedIntervention}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+              <h4 className="font-bold text-sm text-white">⚖️ G17 Counterfactual: Giả Lập Giảm Giá (%) vs Tặng Bảo Trì</h4>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-slate-300">Thử mức khách xin giảm (%):</span>
+                <input type="number" value={simDiscount} onChange={(e) => setSimDiscount(e.target.value)} className="w-20 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-amber-300 font-bold" />
+                <button onClick={handleRunG17Simulate} disabled={loading} className="px-3.5 py-1.5 rounded-xl bg-emerald-400 text-slate-950 font-bold text-xs">Chạy Mô Phỏng</button>
+              </div>
+              {simResultG17 && (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs space-y-1">
+                  <div className="text-amber-300 font-bold">{simResultG17.recommendation}</div>
+                  <div className="text-slate-300">Giảm tiền mặt: lãi {Number(simResultG17.scenarioDirectDiscount?.netProfitVnd || 0).toLocaleString('vi-VN')} ₫ ({simResultG17.scenarioDirectDiscount?.marginPercent}%)</div>
+                  <div className="text-emerald-300">Giữ giá + Tặng bảo trì: lãi {Number(simResultG17.scenarioValueAddWarranty?.netProfitVnd || 0).toLocaleString('vi-VN')} ₫ ({simResultG17.scenarioValueAddWarranty?.marginPercent}%)</div>
+                </div>
+              )}
+              <div className="text-xs font-bold text-slate-300 pt-1">Top Sản Phẩm Đã Nhập Giá Vốn & Giới Hạn Chiết Khấu An Toàn:</div>
+              <div className="space-y-1 max-h-40 overflow-y-auto">
+                {(g17G29Data?.topMarginProducts || []).length === 0 && (
+                  <div className="text-[11px] text-slate-400">Anh vào tab Kho Sản Phẩm bấm Sửa bất kỳ sản phẩm nào để nhập Giá vốn là bảng biên lãi hiện tại đây ngay!</div>
+                )}
+                {(g17G29Data?.topMarginProducts || []).map((pm) => (
+                  <div key={pm.id} className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 flex justify-between text-[11px]">
+                    <span className="text-white font-semibold truncate max-w-[200px]">{pm.name}</span>
+                    <span className="text-emerald-300">Lãi: {pm.marginVnd.toLocaleString('vi-VN')}đ ({pm.marginPercent}%) · Giảm tối đa: {pm.maxSafeDiscountPercent}%</span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>

@@ -50,6 +50,7 @@ export const App = () => {
   const [fieldSyncTick, setFieldSyncTick] = useState(0);
   const skipStreamingRef = useRef(false);
   const recognizerRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
   const consumedAskParamRef = useRef(false);
   const [interimText, setInterimText] = useState('');
   const [voiceAlert, setVoiceAlert] = useState(null);
@@ -569,15 +570,76 @@ export const App = () => {
       try {
         recognizerRef.current?.stop();
       } catch {}
+      try {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+          mediaRecorderRef.current.stop();
+        }
+      } catch {}
       setBotState('idle');
       setInterimText('');
       return;
     }
 
+    // Universal G15 MediaRecorder + Gemini Audio Fallback (works on iPhone Safari, Cốc Cốc, Zalo Browser & Android)
+    const startUniversalAudioCapture = async () => {
+      if (!navigator?.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        showVoiceAlert('Thiết bị hiện tại chưa cấp quyền Micro hoặc không hỗ trợ ghi âm.');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const chunks = [];
+        const recorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = recorder;
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+        recorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const audioBlob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+          if (audioBlob.size < 400) {
+            setBotState('idle');
+            setInterimText('');
+            return;
+          }
+          setInterimText('⏳ G15 AI đang nghe & chuyển giọng nói thành chữ...');
+          const reader = new FileReader();
+          reader.onload = async () => {
+            try {
+              const res = await fetch('/api/chat/audio', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ dataUrl: String(reader.result || ''), conversationId })
+              });
+              const data = await res.json();
+              setInterimText('');
+              setBotState('idle');
+              if (data.success && data.transcript && data.transcript.trim()) {
+                handleSendMessage(data.transcript.trim(), selectedProduct, null);
+              } else {
+                showVoiceAlert('G15 Audio chưa nghe rõ câu hỏi, bạn nói gần micro hơn giúp mình nhé.');
+              }
+            } catch {
+              setInterimText('');
+              setBotState('idle');
+            }
+          };
+          reader.readAsDataURL(audioBlob);
+        };
+
+        setVoiceAlert(null);
+        setBotState('listening');
+        setInterimText('🎙️ Đang ghi âm G15 AI (Nhấn Mic lần nữa để gửi)...');
+        recorder.start();
+      } catch {
+        setBotState('idle');
+        showVoiceAlert('Bạn vui lòng cho phép quyền sử dụng Micro để trò chuyện bằng giọng nói nhé!');
+      }
+    };
+
     if (!isRecognitionSupported()) {
-      showVoiceAlert(
-        'Trình duyệt này chưa hỗ trợ nhận diện giọng nói Web Speech. Bạn vui lòng dùng Google Chrome hoặc Microsoft Edge để trò chuyện bằng giọng nói nhé!'
-      );
+      await startUniversalAudioCapture();
       return;
     }
 
@@ -611,6 +673,10 @@ export const App = () => {
       onError: (friendlyMsg, errCode) => {
         setBotState('idle');
         setInterimText('');
+        if (errCode && ['service-not-allowed', 'network', 'language-not-supported'].includes(errCode)) {
+          startUniversalAudioCapture();
+          return;
+        }
         if (friendlyMsg) {
           showVoiceAlert(friendlyMsg);
         }
