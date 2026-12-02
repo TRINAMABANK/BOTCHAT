@@ -1778,12 +1778,22 @@ function detectMissingProductInquiry(message, normMessage, matchedProducts, matc
     /(?:cho\s+(?:anh|chi|em|toi|minh|bac|chu|co)?\s*(?:xem|coi)|xem\s+(?:lai\s+)?san\s+pham|xem\s+chi\s+tiet|mo\s+(?:lai\s+)?cot\s+2|hien\s+cot\s+2|xem\s+hinh|xem\s+anh)\b/i.test(normMessage) ||
     /(?:khong\s+cho|khong\s+can|thoi\s+khoi|bo\s+qua|cu\s+tu\s+van|khong\s+tien|khong\s+noi|chua\s+tien|khong\s+thich|khoi\s+can)\b/.test(normMessage) ||
     /(?:ten\s+la|ten\s+toi|ten\s+minh|ten\s+em|ten\s+anh|ten\s+chi|toi\s+ten|minh\s+ten|em\s+ten|anh\s+ten|chi\s+ten|toi\s+la|minh\s+la|em\s+la|anh\s+la|chi\s+la)\b/.test(normMessage) ||
-    /(?:bi\s+sai|lac\s+de|nham\s+roi|khong\s+dung)\b/.test(normMessage)
+    /(?:bi\s+sai|lac\s+de|nham\s+roi|khong\s+dung)\b/.test(normMessage) ||
+    /(?:nhieu\s+nguoi|dong\s+khach|bao\s+nhieu\s+(?:nguoi|khach|don)|tinh\s+hinh\s+ban\s+hang|hom\s+nay.*(?:hoi\s+mua|ban\s+duoc|co\s+khach))\b/.test(normMessage)
   ) {
     return null;
   }
 
   const isChatOrSysWord = (str) => /(?:chat|noi\s+dung|dung\s+chat|tin\s+nhan|lam\s+moi|xoa)/i.test(str);
+  const isGenericNonProductWord = (normStr) => {
+    const cleaned = String(normStr || '').replace(/^(?:cac|nhung|mot\s+so)\s+/, '').trim();
+    const genericSet = new Set([
+      'hang', 'hang hoa', 'hang moi', 'san pham', 'mat hang', 'don hang',
+      'do', 'do dung', 'mon do', 'nhieu nguoi', 'dong khach', 'khach hang',
+      'khach', 'gi', 'cai gi', 'mon gi', 'thu gi'
+    ]);
+    return genericSet.has(cleaned) || /^(?:hang|do|san pham|mat hang)\s+(?:khong|nay|gi)$/.test(cleaned);
+  };
 
   // Pattern 1: Inquiring availability ("có bán X không", "có sẵn X không", "shop có X không", "bên bạn có X không", "em bán X không")
   const p1 = clean.match(
@@ -1798,7 +1808,7 @@ function detectMissingProductInquiry(message, normMessage, matchedProducts, matc
       'nguoi yeu', 'nguoi yeu chua', 'ban gai', 'ban trai', 'nguoi', 'ai do', 'ai', 'chuyen vui'
     ];
     const isNonProductCand = /(?:nguoi\s+yeu|ban\s+gai|ban\s+trai|vo\s+chong|tinh\s+cam|hen\s+ho|tuoi|khoe|vui|buon|met|thong\s+minh|chuyen|luat|phap\s+luat|di\s+tu|trom\s+cap|danh\s+nhau|ai|tri\s+tue)/i.test(normCand);
-    if (candidate.length >= 2 && !ignored.includes(normCand) && !isNonProductCand && !isChatOrSysWord(normCand)) {
+    if (candidate.length >= 2 && !ignored.includes(normCand) && !isGenericNonProductWord(normCand) && !isNonProductCand && !isChatOrSysWord(normCand)) {
       return formatMissingProductName(candidate, contextField);
     }
   }
@@ -1812,7 +1822,7 @@ function detectMissingProductInquiry(message, normMessage, matchedProducts, matc
     const normCand = removeVietnameseTones(candidate);
     const isGiftIntent = /(?:qua\s+cho|qua\s+tang|do\s+tang|tang\s+ban)\b/i.test(normCand);
     const isNonProductCand = /(?:nguoi\s+yeu|ban\s+gai|ban\s+trai|chuyen|thong\s+tin|giup|ho\s+tro)/i.test(normCand);
-    if (candidate.length >= 2 && !isGiftIntent && !isNonProductCand && !isChatOrSysWord(normCand)) return formatMissingProductName(candidate, contextField);
+    if (candidate.length >= 2 && !isGiftIntent && !isNonProductCand && !isGenericNonProductWord(normCand) && !isChatOrSysWord(normCand)) return formatMissingProductName(candidate, contextField);
   }
 
   // Pattern 3: Asking about / reiterating a spec / model ("anh hỏi 65 inch mà", "đang nói về 65 inch")

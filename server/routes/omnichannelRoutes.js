@@ -3,11 +3,21 @@
  */
 
 import express from 'express';
+import crypto from 'crypto';
+import db from '../db.js';
 import { requireAdmin } from '../middleware/authMiddleware.js';
+import { createRateLimiter } from '../middleware/securityMiddleware.js';
 import OmnichannelService from '../services/omnichannelService.js';
 import ConversionAnalyticsService from '../services/conversionAnalyticsService.js';
 
 const router = express.Router();
+const callbackRateLimiter = createRateLimiter({ windowMs: 15 * 60_000, maxRequests: 15, keyPrefix: 'omni_callback' });
+
+async function getHotlineWebhookSecret() {
+  if (process.env.HOTLINE_WEBHOOK_SECRET) return process.env.HOTLINE_WEBHOOK_SECRET.trim();
+  const row = await db.get("SELECT value FROM bot_settings WHERE key = 'hotline_webhook_secret'").catch(() => null);
+  return row?.value || '';
+}
 
 // 1. ZALO OA WEBHOOK VERIFICATION CHALLENGE (PUBLIC)
 router.get('/zalo/webhook', async (req, res) => {
@@ -25,9 +35,16 @@ router.get('/zalo/webhook', async (req, res) => {
   });
 });
 
-// 2. ZALO OA INBOUND WEBHOOK (PUBLIC WITH SIGNATURE CHECK)
+// 2. ZALO OA INBOUND WEBHOOK (SIGNATURE REQUIRED WHEN CONFIGURED OR IN PRODUCTION)
 router.post('/zalo/webhook', async (req, res) => {
   try {
+    const cfg = await OmnichannelService.getConfig();
+    if (process.env.NODE_ENV === 'production' && !cfg.zaloSecretConfigured) {
+      return res.status(403).json({
+        success: false,
+        error: 'Zalo OA Secret Key chưa được cấu hình — từ chối webhook chưa xác thực chữ ký trong môi trường production.'
+      });
+    }
     const signatureHeader = req.headers['x-zevent-signature'] || req.headers['mac'] || '';
     const result = await OmnichannelService.processZaloWebhook({
       payload: req.body || {},
@@ -43,9 +60,24 @@ router.post('/zalo/webhook', async (req, res) => {
   }
 });
 
-// 3. HOTLINE / SIP TELEPHONY INBOUND WEBHOOK & PUBLIC CALLBACK REQUEST
+// 3. HOTLINE / SIP TELEPHONY INBOUND WEBHOOK (PROTECTED BY SHARED WEBHOOK SECRET) & RATE-LIMITED CALLBACK REQUEST
 router.post('/hotline/webhook', async (req, res) => {
   try {
+    const expectedSecret = await getHotlineWebhookSecret();
+    const provided = String(req.headers['x-webhook-secret'] || '').trim();
+    if (expectedSecret) {
+      const a = Buffer.from(provided);
+      const b = Buffer.from(expectedSecret);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return res.status(401).json({ success: false, error: 'X-Webhook-Secret không hợp lệ hoặc bị thiếu.' });
+      }
+    } else if (process.env.NODE_ENV === 'production') {
+      return res.status(403).json({
+        success: false,
+        error: 'Chưa cấu hình HOTLINE_WEBHOOK_SECRET trên hệ thống production.'
+      });
+    }
+
     const { callerPhone, callerName, transcript, productInterest, eventType } = req.body || {};
     const result = await OmnichannelService.processHotlineCallbackOrCall({
       callerPhone,
@@ -62,7 +94,7 @@ router.post('/hotline/webhook', async (req, res) => {
   }
 });
 
-router.post('/hotline/callback-request', async (req, res) => {
+router.post('/hotline/callback-request', callbackRateLimiter, async (req, res) => {
   try {
     const { phone, callerPhone, name, callerName, note, productInterest } = req.body || {};
     const result = await OmnichannelService.processHotlineCallbackOrCall({

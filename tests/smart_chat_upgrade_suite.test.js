@@ -138,6 +138,26 @@ await runAsyncTest('8. callGemini automatically skips HTTP 429 / 404 / 503 candi
   }
 });
 
+await runAsyncTest('9. Store traffic meta-question ("hôm nay nhiều người hỏi mua hàng không em") never echoes "sản phẩm hang"', async () => {
+  const guestRes = await CentralBrainService.processChat({
+    conversationId: `conv_meta_guest_${Date.now()}`,
+    message: 'hôm nay nhiều người hỏi mua hàng không em',
+    orgId: 'org_default'
+  });
+  assert.strictEqual(guestRes.success, true);
+  assert(!guestRes.reply.includes('chưa tìm thấy trong dữ liệu'), 'Must NOT fall into missing product "hang"');
+  assert(!guestRes.reply.includes('sản phẩm **hang**'), 'Must NOT echo "hang"');
+
+  const ownerRes = await CentralBrainService.processChat({
+    conversationId: `conv_meta_owner_${Date.now()}`,
+    message: 'hôm nay nhiều người hỏi mua hàng không em',
+    user: { role: 'admin', username: 'Admin' },
+    orgId: 'org_default'
+  });
+  assert.strictEqual(ownerRes.success, true);
+  assert.strictEqual(ownerRes.stage, 'OWNER_DAILY_TRAFFIC_REPORT');
+});
+
 console.log('-----------------------------------------------------------------');
 console.log(`SMART CHAT UPGRADE RESULTS: ${passed}/${total} PASS (${((passed / total) * 100).toFixed(1)}%)`);
 console.log('=================================================================');

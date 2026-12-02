@@ -11,8 +11,8 @@
 const rateBuckets = new Map();
 
 function sanitizeClientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  const raw = Array.isArray(fwd) ? fwd[0] : (typeof fwd === 'string' ? fwd.split(',')[0] : req.ip || req.socket?.remoteAddress || '127.0.0.1');
+  // Relies on Express `trust proxy` (set to 1 behind Nginx) instead of trusting raw client X-Forwarded-For
+  const raw = req.ip || req.socket?.remoteAddress || '127.0.0.1';
   return String(raw).trim().slice(0, 64);
 }
 

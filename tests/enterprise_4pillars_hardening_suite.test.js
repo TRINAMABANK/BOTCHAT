@@ -247,6 +247,23 @@ try {
     const tier3Data = await tier3Res.json();
     assert.strictEqual(tier3Data.blocked, true);
   });
+
+  await runTest('6. Audit Patch Verification: BOLA /api/chat/conversations/:id locked (401) & /api/settings excludes secrets', async () => {
+    const convUnauth = await fetch(`${baseUrl}/api/chat/conversations/hotline_0982441446`);
+    assert.strictEqual(convUnauth.status, 401, 'Conversations endpoint must require Admin auth');
+    const convAdmin = await fetch(`${baseUrl}/api/chat/conversations/hotline_0982441446`, {
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.strictEqual(convAdmin.status, 200);
+
+    await db.run("INSERT OR REPLACE INTO bot_settings (key, value, updated_at) VALUES ('zalo_oa_secret_key', 'secret_leak_check', datetime('now'))");
+    await db.run("INSERT OR REPLACE INTO bot_settings (key, value, updated_at) VALUES ('zalo_oa_access_token', 'token_leak_check', datetime('now'))");
+    const setRes = await fetch(`${baseUrl}/api/settings`);
+    const setData = await setRes.json();
+    assert.strictEqual(setData.settings.zalo_oa_secret_key, undefined, 'Public /api/settings must never leak Zalo secret');
+    assert.strictEqual(setData.settings.zalo_oa_access_token, undefined, 'Public /api/settings must never leak Zalo access token');
+    assert.strictEqual(setData.settings.admin_username, undefined, 'Public /api/settings must never leak admin_username');
+  });
 } finally {
   server.close();
 }

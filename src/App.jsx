@@ -697,7 +697,13 @@ export const App = () => {
       stopSpeaking();
       if (conversationId) {
         try {
-          await fetch(`/api/chat/conversations/${conversationId}`, { method: 'DELETE' });
+          const admTok = sessionStorage.getItem('triai_admin_token') || localStorage.getItem('ownerToken');
+          if (admTok) {
+            await fetch(`/api/chat/conversations/${conversationId}`, {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${admTok}` }
+            });
+          }
         } catch (e) {}
       }
       const newConvId = `conv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;

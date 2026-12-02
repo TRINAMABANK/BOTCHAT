@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { adminAuthFetch as fetch } from '../../utils/adminAuthFetch';
 import {
   Cpu,
   Activity,

@@ -34,6 +34,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 // Security Middleware - Hardened CORS with Whitelist
@@ -161,6 +162,16 @@ app.get('/api/settings', async (req, res) => {
     let hasDbKey = false;
     let hasGeminiDbKey = false;
 
+    const privateSettingRegex = /(secret|token|password|api_key|hash|webhook_url|founder_pin)/i;
+    const privateKeys = new Set([
+      'admin_username',
+      'lead_notification_email',
+      'zalo_oa_app_id',
+      'zalo_oa_id',
+      'hotline_sip_webhook_url',
+      'g13_erp_webhook_url'
+    ]);
+
     rows.forEach((r) => {
       if (r.key === 'openai_api_key') {
         hasDbKey = Boolean(r.value && r.value.trim().length > 12 && !r.value.includes('your_'));
@@ -170,8 +181,8 @@ app.get('/api/settings', async (req, res) => {
         hasGeminiDbKey = Boolean(r.value && r.value.trim().length > 8 && !r.value.includes('your_'));
         return; // Never expose raw API keys to the frontend
       }
-      if (r.key === 'admin_password' || r.key === 'auth_jwt_secret') {
-        return; // Never expose admin password hash or auth secret
+      if (privateKeys.has(r.key) || privateSettingRegex.test(r.key)) {
+        return; // Never expose admin credentials, tokens, secrets, or internal webhook URLs
       }
       settings[r.key] = r.value;
     });
@@ -198,8 +209,9 @@ app.put('/api/settings', requireAdmin, async (req, res) => {
     const updates = req.body;
     const now = new Date().toISOString();
 
+    const lockedGenericSettings = new Set(['has_openai_key', 'has_gemini_key', 'auth_jwt_secret', 'admin_password', 'zalo_oa_secret_key', 'zalo_oa_access_token', 'hotline_webhook_secret', 'founder_pin']);
     for (const [key, value] of Object.entries(updates)) {
-      if (key === 'has_openai_key' || key === 'has_gemini_key') continue;
+      if (lockedGenericSettings.has(key)) continue;
       if (key === 'openai_api_key' && (!value || String(value).trim() === '' || String(value).includes('••••'))) {
         continue; // Keep existing key if blank or masked
       }
@@ -560,7 +572,7 @@ app.post('/api/chat/message', optionalAuth, async (req, res) => {
 });
 
 // Server-Sent Events (SSE) Streaming endpoint for fluid typewriting / word streaming
-app.get('/api/chat/stream', async (req, res) => {
+app.get('/api/chat/stream', optionalAuth, async (req, res) => {
   const { conversationId, message, productId, actionType, orgId } = req.query;
 
   res.setHeader('Content-Type', 'text/event-stream');
@@ -579,7 +591,8 @@ app.get('/api/chat/stream', async (req, res) => {
       message,
       selectedProduct,
       actionType,
-      orgId
+      orgId,
+      user: req.user
     });
 
     const fullReply = result.reply;
@@ -608,7 +621,7 @@ app.get('/api/chat/stream', async (req, res) => {
   }
 });
 
-app.get('/api/chat/conversations/:id', async (req, res) => {
+app.get('/api/chat/conversations/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
     const conv = await db.get('SELECT * FROM conversations WHERE id = ?', [id]);

@@ -200,6 +200,11 @@ export class SalesEngineAdapter {
       return false;
     }
 
+    // Store traffic / shop performance meta-questions ("hôm nay nhiều người hỏi mua hàng không em")
+    if (/(?:nhiều\s+người|nhieu\s+nguoi|đông\s+khách|dong\s+khach|bao\s+nhiêu\s+(?:người|khách|đơn)|bao\s+nhieu\s+(?:nguoi|khach|don)|hôm\s+nay.*(?:hỏi\s+mua|bán\s+được|có\s+khách|đông\s+không)|hom\s+nay.*(?:hoi\s+mua|ban\s+duoc|co\s+khach|dong\s+khong)|tình\s+hình\s+bán\s+hàng|tinh\s+hinh\s+ban\s+hang)/i.test(lower + ' ' + normalized)) {
+      return false;
+    }
+
     // Casual activity exclusions that accidentally mention desks or coffee
     if (/(?:ngồi vào bàn|ngoi vao ban|dọn bàn|don ban|dọn dẹp bàn|don dep ban|lau bàn|lau ban)\b/i.test(lower)) {
       return false;

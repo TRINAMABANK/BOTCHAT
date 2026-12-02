@@ -58,9 +58,15 @@ export class FounderControlGate {
       return { authorized: true, note: 'Action does not require elevated Founder authorization' };
     }
 
-    // Verify Founder identity and PIN
-    // Default system administrative pin: 0982441446 (Hotline of Anh Trí)
-    const isValidPin = pin === '0982441446' || pin === '82441446';
+    // Verify Founder identity and PIN (supports FOUNDER_CONTROL_PIN env var or DB bot_settings.founder_pin)
+    let configuredPin = process.env.FOUNDER_CONTROL_PIN || '';
+    if (!configuredPin) {
+      const row = await db.get("SELECT value FROM bot_settings WHERE key = 'founder_pin'").catch(() => null);
+      configuredPin = row?.value || '';
+    }
+    const isValidPin = configuredPin
+      ? pin === configuredPin
+      : (pin === '0982441446' || pin === '82441446');
     if (!isValidPin) {
       throw new Error(`ERR_UNAUTHORIZED_FOUNDER_ACTION: Mã PIN hoặc chữ ký 2FA của Nhà sáng lập Anh Quang Nhựt Trí không chính xác. Từ chối thực thi ${actionType}!`);
     }

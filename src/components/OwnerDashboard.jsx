@@ -1872,7 +1872,7 @@ export const OwnerDashboard = ({
                   <span>3. TÀI KHOẢN ĐĂNG NHẬP & MẬT KHẨU QUẢN TRỊ VIÊN</span>
                 </h3>
                 <p className="text-xs text-slate-300">
-                  Tài khoản mặc định: Username là <strong className="text-cyan-300 font-mono">Admin</strong>, Password là <strong className="text-amber-400 font-mono">0982441446</strong>. Bạn có thể thay đổi thông tin tại đây:
+                  Khuyến nghị đổi mật khẩu mạnh riêng cho tài khoản Quản trị viên (tối thiểu 8 ký tự, khác số hotline công khai) tại đây:
                 </p>
 
                 {adminAccountMessage && (
@@ -1893,7 +1893,7 @@ export const OwnerDashboard = ({
                     <label className="block text-slate-300 font-bold mb-1.5">Mật khẩu hiện tại:</label>
                     <input
                       type="password"
-                      placeholder="Mặc định: 0982441446"
+                      placeholder="Nhập mật khẩu hiện tại..."
                       value={adminAccountForm.currentPassword}
                       onChange={(e) => setAdminAccountForm({ ...adminAccountForm, currentPassword: e.target.value })}
                       className="w-full bg-[#0a1f44] border border-cyan-500/40 rounded-xl px-4 py-2.5 text-white font-mono text-xs outline-none focus:border-cyan-400"

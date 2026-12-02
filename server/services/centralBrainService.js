@@ -2426,6 +2426,34 @@ Nguyên tắc:
       }
     }
 
+    // 3C. STORE TRAFFIC & DAILY SALES META-QUESTION HANDLER
+    const isStoreTrafficMetaQuery = /(?:nhiều\s+người|nhieu\s+nguoi|đông\s+khách|dong\s+khach|bao\s+nhiêu\s+(?:người|khách|đơn)|bao\s+nhieu\s+(?:nguoi|khach|don)|hôm\s+nay.*(?:hỏi\s+mua|bán\s+được|có\s+khách|tình\s+hình)|hom\s+nay.*(?:hoi\s+mua|ban\s+duoc|co\s+khach|tinh\s+hinh)|tình\s+hình\s+bán\s+hàng)/i.test(trimmedMsg);
+    if (isStoreTrafficMetaQuery) {
+      const isVerifiedOwner = Boolean(userContext?.isOwner || context?.user?.role === 'admin' || context?.user?.role === 'owner');
+      if (isVerifiedOwner) {
+        const todayPrefix = new Date().toISOString().slice(0, 10);
+        const [msgRow, leadRow, quoteRow] = await Promise.all([
+          db.get("SELECT COUNT(*) as c FROM messages WHERE sender_type = 'user' AND created_at >= ?", [todayPrefix]).catch(() => ({ c: 0 })),
+          db.get('SELECT COUNT(*) as c FROM leads WHERE created_time >= ?', [todayPrefix]).catch(() => ({ c: 0 })),
+          db.get('SELECT COUNT(*) as c, COALESCE(SUM(final_amount), 0) as sum_vnd FROM quotations WHERE created_at >= ?', [todayPrefix]).catch(() => ({ c: 0, sum_vnd: 0 }))
+        ]);
+        const replyOwner = `Dạ báo cáo nhanh cho Anh Trí hôm nay (${todayPrefix}): hệ thống đã tiếp nhận **${msgRow?.c || 0} lượt tin nhắn từ khách hàng**, ghi nhận **${leadRow?.c || 0} khách hàng/SĐT mới**, và lập **${quoteRow?.c || 0} báo giá** (tổng giá trị **${Number(quoteRow?.sum_vnd || 0).toLocaleString('vi-VN')} ₫**) ạ.\n\nAnh có muốn em chạy chu kỳ G13 tổng hợp chi tiết các lead đang chờ gọi lại không ạ?`;
+        return ResponseEngine.formatResponse({
+          replyText: replyOwner,
+          revealCatalog: false,
+          stage: 'OWNER_DAILY_TRAFFIC_REPORT',
+          toolsUsed: [...toolsUsed, 'conversion_analytics_service']
+        });
+      }
+      const replyGuest = `Dạ hôm nay bên em vẫn tiếp nhận đều đặn khách hàng quan tâm hỏi tư vấn các dòng máy đếm tiền, thiết bị ngân hàng, thiết bị văn phòng và sản phẩm chính hãng tại shop ạ.\n\nKhông biết mình đang quan tâm đến dòng sản phẩm hay nhu cầu nào để em tư vấn chi tiết và báo giá tốt nhất cho mình nhé?`;
+      return ResponseEngine.formatResponse({
+        replyText: replyGuest,
+        revealCatalog: false,
+        stage: 'CONVERSATIONAL_CHAT',
+        toolsUsed: [...toolsUsed, 'natural_human_conversation_engine']
+      });
+    }
+
     // 3D. NATURAL HUMAN CONVERSATION ENGINE (MASTER CONVERSATION UPGRADE)
     // Nếu khách KHÔNG có nhu cầu mua hàng, KHÔNG có tên sản phẩm cụ thể và KHÔNG yêu cầu báo giá:
     // TUYỆT ĐỐI không ép vào Sales Engine để tránh câu trả lời máy móc và quảng cáo gượng ép!
