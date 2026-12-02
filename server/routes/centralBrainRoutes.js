@@ -22,6 +22,8 @@ import { QuantumEngineAdapter } from '../services/adapters/quantumEngineAdapter.
 import ExpertCouncilManager from '../services/intelligence/expertCouncilManager.js';
 import MetacognitionEngine from '../services/intelligence/metacognitionEngine.js';
 import { PlanningEngine } from '../services/intelligence/planningEngine.js';
+import G12MultiAgentEngine from '../services/intelligence/g12MultiAgentEngine.js';
+import G13AutonomousOSEngine from '../services/intelligence/g13AutonomousOSEngine.js';
 
 const router = express.Router();
 
@@ -391,6 +393,78 @@ router.get('/g10/agent/plans', async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit || '20', 10) || 20, 100);
     const plans = await PlanningEngine.listAgentPlans(req.orgId || 'org_default', limit);
     res.json({ success: true, total: plans.length, plans });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 11. G12 Multi-Agent Collaborative Orchestration & Empirical Strategy Bandit
+router.post('/g12/collaborate', async (req, res) => {
+  try {
+    const { query, conversationId, useLlm } = req.body || {};
+    const result = await G12MultiAgentEngine.runMultiAgentCollaboration({
+      query: query || 'Tư vấn gói thiết bị tối ưu biên lợi nhuận',
+      conversationId: conversationId || null,
+      orgId: req.orgId || 'org_default',
+      useLlm: useLlm !== false
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/g12/resolve-identity', async (req, res) => {
+  try {
+    const identity = await G12MultiAgentEngine.linkCustomerIdentity({
+      orgId: req.orgId || 'org_default',
+      ...(req.body || {})
+    });
+    if (!identity) return res.status(400).json({ success: false, error: 'Số điện thoại không hợp lệ để liên kết đa kênh.' });
+    res.json({ success: true, identity });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/g12/status', async (req, res) => {
+  try {
+    const status = await G12MultiAgentEngine.getStatus({ orgId: req.orgId || 'org_default', limit: 20 });
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 12. G13 Autonomous Business Operating System & ERP Outbox
+router.post('/g13/run-cycle', async (req, res) => {
+  try {
+    const result = await G13AutonomousOSEngine.runExecutiveCycle({
+      orgId: req.orgId || 'org_default',
+      actor: req.user?.username || 'admin'
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.get('/g13/status', async (req, res) => {
+  try {
+    const data = await G13AutonomousOSEngine.getBriefingsAndOutbox({ orgId: req.orgId || 'org_default', limit: 15 });
+    res.json(data);
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.post('/g13/outbox/dispatch', async (req, res) => {
+  try {
+    const { outboxId, targetUrl } = req.body || {};
+    if (!outboxId) return res.status(400).json({ success: false, error: 'Thiếu outboxId.' });
+    const result = await G13AutonomousOSEngine.dispatchOutboxEvent(outboxId, targetUrl || null);
+    if (result.blocked) return res.status(403).json(result);
+    res.json(result);
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

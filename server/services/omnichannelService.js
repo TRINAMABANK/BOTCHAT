@@ -10,6 +10,7 @@ import db from '../db.js';
 import CentralBrainService from './centralBrainService.js';
 import ConversionAnalyticsService from './conversionAnalyticsService.js';
 import { AutonomyApprovalEngine } from './intelligence/autonomyApprovalEngine.js';
+import G12MultiAgentEngine from './intelligence/g12MultiAgentEngine.js';
 
 const SETTING_KEYS = [
   'zalo_oa_app_id',
@@ -289,6 +290,13 @@ export class OmnichannelService {
       customerName: callerName,
       customerPhone: cleanPhone
     });
+    await G12MultiAgentEngine.linkCustomerIdentity({
+      phone: cleanPhone,
+      customerName: callerName,
+      channel: 'hotline',
+      conversationId
+    });
+    await G12MultiAgentEngine.recordStrategyOutcome({ outcomeType: 'PHONE_CAPTURED' });
 
     return {
       success: true,

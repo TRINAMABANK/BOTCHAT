@@ -54,6 +54,12 @@ export default function BrainCommandCenter({ authFetch }) {
   const [simPhone, setSimPhone] = useState('0982441446');
   const [simResult, setSimResult] = useState(null);
 
+  const [g12Status, setG12Status] = useState(null);
+  const [g12Query, setG12Query] = useState('Khách ngân hàng hỏi mua 5 máy đếm tiền MODUL muốn chiết khấu 10%');
+  const [g12Result, setG12Result] = useState(null);
+  const [g13Status, setG13Status] = useState(null);
+  const [g13CycleResult, setG13CycleResult] = useState(null);
+
   const showToast = (msg, ok = true) => {
     setToast({ msg, ok });
     setTimeout(() => setToast(null), 5000);
@@ -62,7 +68,7 @@ export default function BrainCommandCenter({ authFetch }) {
   const loadAll = async () => {
     setLoading(true);
     try {
-      const [convRes, evRes, plansRes, actRes, councilRes, g9Res, cfgRes, omniEvRes] = await Promise.all([
+      const [convRes, evRes, plansRes, actRes, councilRes, g9Res, cfgRes, omniEvRes, g12Res, g13Res] = await Promise.all([
         authFetch('/api/omnichannel/conversion-stats').then((r) => r.json()).catch(() => null),
         authFetch('/api/g8/evidence?limit=10').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g10/agent/plans?limit=15').then((r) => r.json()).catch(() => null),
@@ -70,7 +76,9 @@ export default function BrainCommandCenter({ authFetch }) {
         authFetch('/api/central-brain/council/history?limit=15').then((r) => r.json()).catch(() => null),
         authFetch('/api/central-brain/g9/traces?limit=15').then((r) => r.json()).catch(() => null),
         authFetch('/api/omnichannel/config').then((r) => r.json()).catch(() => null),
-        authFetch('/api/omnichannel/events?limit=20').then((r) => r.json()).catch(() => null)
+        authFetch('/api/omnichannel/events?limit=20').then((r) => r.json()).catch(() => null),
+        authFetch('/api/central-brain/g12/status').then((r) => r.json()).catch(() => null),
+        authFetch('/api/central-brain/g13/status').then((r) => r.json()).catch(() => null)
       ]);
 
       if (convRes?.success) setConversion(convRes);
@@ -79,6 +87,8 @@ export default function BrainCommandCenter({ authFetch }) {
       if (actRes?.success) setAutonomyActions(actRes.actions || []);
       if (councilRes?.success) setCouncilHistory(councilRes.history || []);
       if (g9Res?.success) setG9Traces(g9Res.traces || []);
+      if (g12Res?.success) setG12Status(g12Res);
+      if (g13Res?.success) setG13Status(g13Res);
       if (cfgRes?.success && cfgRes.config) {
         setOmniConfig(cfgRes.config);
         setOmniForm({
@@ -297,6 +307,40 @@ export default function BrainCommandCenter({ authFetch }) {
     }
   };
 
+  const handleRunG12Collaborate = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/central-brain/g12/collaborate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: g12Query, useLlm: true })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setG12Result(data);
+        showToast(`G12 Đàm phán 3 Agent (${data.selectedStrategy}) hoàn tất trong ${data.latencyMs}ms!`);
+        await loadAll();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRunG13Cycle = async () => {
+    setLoading(true);
+    try {
+      const res = await authFetch('/api/central-brain/g13/run-cycle', { method: 'POST', body: '{}' });
+      const data = await res.json();
+      if (data.success) {
+        setG13CycleResult(data);
+        showToast(`G13 CEO Cycle (${data.briefingId}) đã quét & đưa ${data.actionsQueued} đề xuất vào hàng đợi duyệt!`);
+        await loadAll();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const liveTel = g8Evidence?.liveTelemetry || {};
   const funnel = conversion?.funnel || {};
   const revenue = conversion?.revenue || {};
@@ -336,7 +380,8 @@ export default function BrainCommandCenter({ authFetch }) {
           { id: 'g11_revenue', label: '📊 Doanh Thu & G11 Tiến Hóa' },
           { id: 'g10_autonomy', label: `🤖 Duyệt G10 & Tự Hành Động (${autonomyActions.filter((a) => a.status === 'PENDING_CONFIRMATION').length})` },
           { id: 'council_g9', label: '🏛️ Hội Đồng & G9 Siêu Nhận Thức' },
-          { id: 'omnichannel', label: '💬 Kênh Zalo OA & Hotline Thật' }
+          { id: 'omnichannel', label: '💬 Kênh Zalo OA & Hotline Thật' },
+          { id: 'g12_g13', label: '🚀 G12–G13 Tự Trị & Chiến Lược' }
         ].map((t) => (
           <button
             key={t.id}
@@ -634,6 +679,75 @@ export default function BrainCommandCenter({ authFetch }) {
                   </div>
                   <div className="text-white mt-0.5">Khách: {ev.message_text}</div>
                   {ev.reply_text && <div className="text-slate-400 truncate">AI: {ev.reply_text}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: G12 MULTI-AGENT & G13 AUTONOMOUS OS */}
+      {subTab === 'g12_g13' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <h4 className="font-bold text-sm text-white flex items-center gap-2"><Sparkles size={16} className="text-amber-300" /> G12: Đàm Phán 3 Agent & Tối Ưu Chiến Lược UCB1</h4>
+            <div className="flex gap-2">
+              <input value={g12Query} onChange={(e) => setG12Query(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white" />
+              <button onClick={handleRunG12Collaborate} disabled={loading} className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold">Chạy 3 Agent</button>
+            </div>
+            {g12Result && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-xs space-y-1.5">
+                <div className="font-bold text-amber-300">Chiến lược chọn: {g12Result.selectedStrategy} (UCB: {g12Result.ucbScore})</div>
+                {(g12Result.rounds || []).map((r, i) => (
+                  <div key={i} className="text-slate-200"><strong className="text-cyan-300">{r.agent}:</strong> {r.proposal || r.critique || r.decision}</div>
+                ))}
+              </div>
+            )}
+            <div className="text-xs font-bold text-slate-300 pt-1">Bảng đấu Chiến lược Chốt Đơn Thực Tế (UCB1):</div>
+            <div className="space-y-1.5 max-h-48 overflow-y-auto">
+              {(g12Status?.strategies || []).map((s) => (
+                <div key={s.strategy_id} className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 flex justify-between text-[11px]">
+                  <span className="font-bold text-cyan-300">{s.strategy_id}</span>
+                  <span className="text-slate-300">Hiển thị: {s.impressions} · SĐT: {s.phone_captures} · Chốt: {s.conversions_confirmed} ({Number(s.revenue_vnd || 0).toLocaleString('vi-VN')} ₫)</span>
+                </div>
+              ))}
+            </div>
+            <div className="text-xs font-bold text-slate-300 pt-1">Khách Hàng Hợp Nhất Đa Kênh Web ↔ Zalo ↔ Hotline ({g12Status?.unifiedIdentitiesCount || 0}):</div>
+            <div className="space-y-1 max-h-36 overflow-y-auto">
+              {(g12Status?.identities || []).map((id) => (
+                <div key={id.identity_id} className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 flex justify-between text-[11px]">
+                  <span className="text-white font-semibold">{id.customer_name} ({id.phone})</span>
+                  <span className="text-emerald-300">[{(id.channels || []).join(', ')}]</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-[#081736] border border-cyan-500/25 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-bold text-sm text-white flex items-center gap-2"><Cpu size={16} className="text-emerald-400" /> G13: Hệ Điều Hành Tự Trị & ERP Outbox</h4>
+              <button onClick={handleRunG13Cycle} disabled={loading} className="px-3.5 py-2 rounded-xl bg-emerald-500 text-slate-950 text-xs font-bold">⚡ Chạy Chu Kỳ CEO G13</button>
+            </div>
+            {g13CycleResult && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs whitespace-pre-line text-emerald-100">
+                {g13CycleResult.summaryMarkdown}
+              </div>
+            )}
+            <div className="text-xs font-bold text-slate-300">Báo Cáo Điều Hành Gần Nhất ({(g13Status?.briefings || []).length}):</div>
+            <div className="space-y-2 max-h-48 overflow-y-auto">
+              {(g13Status?.briefings || []).map((b) => (
+                <div key={b.briefing_id} className="p-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-[11px] whitespace-pre-line text-slate-300">
+                  {b.summary_markdown}
+                </div>
+              ))}
+            </div>
+            <div className="text-xs font-bold text-slate-300">Hàng Đợi Đồng Bộ Kế Toán / ERP / Giao Vận (Signed HMAC Outbox):</div>
+            <div className="space-y-1.5 max-h-36 overflow-y-auto">
+              {(g13Status?.outbox || []).length === 0 && <div className="text-[11px] text-slate-500">Chưa có sự kiện Outbox nào (tự sinh khi chốt báo giá).</div>}
+              {(g13Status?.outbox || []).map((o) => (
+                <div key={o.outbox_id} className="p-2 rounded-lg bg-slate-900/70 border border-slate-800 flex justify-between text-[11px]">
+                  <span className="text-cyan-300 font-bold">{o.event_type} ({o.outbox_id})</span>
+                  <span className="text-amber-300">{o.status}</span>
                 </div>
               ))}
             </div>

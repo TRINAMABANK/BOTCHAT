@@ -15,6 +15,8 @@
 import { randomUUID } from 'crypto';
 import { db } from '../../db.js';
 import ConversionAnalyticsService from '../conversionAnalyticsService.js';
+import G12MultiAgentEngine from './g12MultiAgentEngine.js';
+import G13AutonomousOSEngine from './g13AutonomousOSEngine.js';
 
 export const AUTONOMY_TIERS = {
   TIER_0: {
@@ -362,6 +364,15 @@ export class AutonomyApprovalEngine {
           productName: payload.productName || null,
           quoteCode: quoteCode || null,
           amount: Number(payload.totalAmount || payload.finalAmount || 0)
+        });
+        await G12MultiAgentEngine.recordStrategyOutcome({
+          outcomeType: 'QUOTATION_CONFIRMED',
+          revenueVnd: Number(payload.totalAmount || payload.finalAmount || 0)
+        });
+        await G13AutonomousOSEngine.enqueueErpOutboxEvent({
+          orgId: action.orgId || 'org_default',
+          eventType: 'QUOTATION_CONFIRMED',
+          payload: { quoteCode, customerName: payload.customerName, customerPhone: payload.customerPhone, finalAmount: Number(payload.totalAmount || payload.finalAmount || 0) }
         });
       } else if (actType === 'SCHEDULE_REMINDER' || actType === 'CREATE_TASK') {
         const remId = `rem_${randomUUID().slice(0, 8)}`;

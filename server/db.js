@@ -1225,6 +1225,67 @@ export async function initDatabase() {
         raw_payload_json TEXT,
         created_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS g12_unified_identities (
+        identity_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        phone TEXT UNIQUE,
+        customer_name TEXT,
+        channels_json TEXT,
+        conversation_ids_json TEXT,
+        preferred_strategy TEXT,
+        lifetime_quoted_vnd INTEGER DEFAULT 0,
+        last_seen_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS g12_agent_negotiations (
+        negotiation_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        conversation_id TEXT,
+        query_text TEXT,
+        selected_strategy TEXT,
+        rounds_json TEXT,
+        final_recommendation TEXT,
+        confidence_score REAL DEFAULT 0.9,
+        latency_ms INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS g12_strategy_performance (
+        strategy_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        impressions INTEGER DEFAULT 0,
+        phone_captures INTEGER DEFAULT 0,
+        quotes_created INTEGER DEFAULT 0,
+        conversions_confirmed INTEGER DEFAULT 0,
+        revenue_vnd INTEGER DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS g13_executive_briefings (
+        briefing_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        cycle_type TEXT DEFAULT 'AUTONOMOUS_CEO_CYCLE',
+        summary_markdown TEXT,
+        metrics_json TEXT,
+        actions_queued INTEGER DEFAULT 0,
+        risks_json TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS g13_erp_outbox (
+        outbox_id TEXT PRIMARY KEY,
+        org_id TEXT DEFAULT 'org_default',
+        event_type TEXT NOT NULL,
+        target_url TEXT,
+        payload_json TEXT NOT NULL,
+        signature_hmac TEXT,
+        status TEXT DEFAULT 'PENDING_DISPATCH',
+        http_status INTEGER,
+        created_at TEXT NOT NULL,
+        dispatched_at TEXT
+      );
     `);
   } catch (err) {
     console.error('[MIGRATION ERROR] Enterprise 4-Pillar tables error:', err);
