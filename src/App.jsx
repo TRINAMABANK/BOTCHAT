@@ -983,6 +983,30 @@ export const App = () => {
               onStopSpeaking={handleStopSpeaking}
               onQuickPrompt={(prompt) => handleSendMessage(prompt, selectedProduct, null)}
               onResetChat={handleResetChat}
+              isAdmin={Boolean(typeof window !== 'undefined' && sessionStorage.getItem('triai_admin_token'))}
+              onAdminFeedback={async (msg, isPositive) => {
+                const token = sessionStorage.getItem('triai_admin_token');
+                if (!token) return;
+                let note = '';
+                if (!isPositive) {
+                  note = window.prompt('Anh Trí muốn sửa lại ý gì để tối nay não học?') || '';
+                  if (!note.trim()) return;
+                }
+                try {
+                  await fetch('/api/central-brain/g14/feedback', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                    body: JSON.stringify({
+                      conversationId,
+                      customerKey: 'owner_tri',
+                      signalType: isPositive ? 'DOPAMINE_REWARD' : 'PAIN_CORRECTION',
+                      weight: 3.0,
+                      contextSummary: isPositive ? `Sếp khen chuẩn: ${String(msg.content).slice(0, 140)}` : `Sếp sửa: ${note} | Câu cũ: ${String(msg.content).slice(0, 100)}`
+                    })
+                  });
+                  alert(isPositive ? '👍 Đã thưởng Dopamine (+3.0) cho bộ não!' : '👎 Đã ghi nhận bài học sửa sai cho Chu kỳ Ngủ đêm G14!');
+                } catch {}
+              }}
               onMicClick={handleVoiceInput}
               onTriggerAction={handleTriggerAction}
               onViewProductDetail={handleViewProductDetail}

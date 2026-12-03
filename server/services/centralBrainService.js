@@ -70,6 +70,7 @@ import { EmbodiedRoboticsController } from './intelligence/embodiedRoboticsContr
 import { AutonomousAssemblyLineDaemon } from './intelligence/autonomousAssemblyLineDaemon.js';
 import { LivingMemoryConsolidator } from './intelligence/livingMemoryConsolidator.js';
 import { G14BioCognitiveEngine } from './intelligence/g14BioCognitiveEngine.js';
+import { G16CollectiveEngine } from './intelligence/g16CollectiveEngine.js';
 import { G15SensoryEngine } from './multimodal/g15SensoryEngine.js';
 
 /**
@@ -375,8 +376,76 @@ export class CentralBrainService {
     const startTime = Date.now();
     const res = await this._processChatInternal(params);
 
-    // Guaranteed Lead Capture & Telegram Push Notification on ANY message with phone number
     const msg = (params.message || '').trim();
+    const orgId = params?.orgId || 'org_default';
+    const customerKey = params?.customerInfo?.phone || params?.userId || params?.conversationId || 'usr_anonymous';
+    const isOwner = Boolean(params?.user?.role && ['owner', 'admin', 'superadmin'].includes(String(params.user.role).toLowerCase()));
+
+    // G14 Affective Profile + G44 Two-Speed + PRE-RESPONSE System 2 & G16 Collective Refinement (runs BEFORE persisting/returning!)
+    let activeCustomerProfile = null;
+    if (res && res.success) {
+      try {
+        activeCustomerProfile = await G14BioCognitiveEngine.inferAndUpdateCustomerProfile({
+          orgId,
+          customerKey,
+          message: msg,
+          isOwner
+        });
+
+        const speedTier = G16CollectiveEngine.classifyCognitiveTier(msg, res);
+        res.cognitiveTier = speedTier;
+
+        if (speedTier === 'SYSTEM2_DEEP' && res.reply) {
+          const useLlmSys2 = params?.deepSystem2Llm !== undefined
+            ? Boolean(params.deepSystem2Llm)
+            : Boolean(process.env.NODE_ENV !== 'test' && (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY));
+
+          const sys2 = await InternalMonologueEngine.deliberateAsync(
+            msg,
+            { ...params, customerProfile: activeCustomerProfile, forceSystem2: true },
+            { useLlm: useLlmSys2 }
+          );
+          if (sys2?.activeSystem2) {
+            res.system2Deliberation = {
+              mode: sys2.mode,
+              selectedBranch: sys2.selectedBranch,
+              branchesCount: (sys2.branches || []).length
+            };
+            res.toolsUsed = [...new Set([...(res.toolsUsed || []), 'g14_system2_deliberation'])];
+          }
+
+          const g16 = await G16CollectiveEngine.refineResponseCollectively({
+            message: msg,
+            draftReply: res.reply,
+            stage: res.stage || 'GENERAL',
+            orgId,
+            customerProfile: activeCustomerProfile,
+            system2Result: sys2,
+            recommendedProduct: res.recommendedProduct || params?.selectedProduct || null,
+            useLlm: useLlmSys2
+          });
+          if (g16?.applied && g16.refinedReply) {
+            res.reply = g16.refinedReply;
+            res.g16Collective = {
+              mode: g16.mode,
+              speedTier: g16.speedTier,
+              adaptedStyle: g16.adaptedStyle,
+              conflictResolved: g16.conflictResolved,
+              perspectivesCount: g16.perspectivesCount
+            };
+            res.toolsUsed = [...new Set([...(res.toolsUsed || []), 'g16_collective_synthesis'])];
+          }
+        }
+        if (activeCustomerProfile) {
+          res.customerProfile = {
+            style: activeCustomerProfile.style_preference,
+            budgetSensitivity: activeCustomerProfile.budget_sensitivity
+          };
+        }
+      } catch {}
+    }
+
+    // Guaranteed Lead Capture & Telegram Push Notification on ANY message with phone number
     const phone = CrmLeadService.extractPhoneNumber(msg);
     if (phone) {
       try {
@@ -577,18 +646,9 @@ export class CentralBrainService {
       } catch {}
     }
 
-    // G14 Bio-Cognitive Hooks: Customer Style Profile, Dopamine/Pain Loop & Multi-Branch System 2
+    // G14 Bio-Cognitive Reward/Pain Signal Hook (post-lead & feedback capture)
     if (res && res.success) {
       try {
-        const customerKey = params?.customerInfo?.phone || params?.userId || params?.conversationId || 'usr_anonymous';
-        const isOwner = Boolean(params?.user?.role && ['owner', 'admin', 'superadmin'].includes(String(params.user.role).toLowerCase()));
-        const profile = await G14BioCognitiveEngine.inferAndUpdateCustomerProfile({
-          orgId: params?.orgId || 'org_default',
-          customerKey,
-          message: params?.message || '',
-          isOwner
-        });
-
         const msgText = (params?.message || '').trim();
         if (res.leadCreated || res.leadCaptured || res.stage === 'QUOTATION_CREATED') {
           await G14BioCognitiveEngine.recordBioFeedback({
@@ -610,26 +670,6 @@ export class CentralBrainService {
             targetProcedure: res.stage || 'GENERAL_UNDERSTANDING',
             contextSummary: `Phản hồi cần sửa: ${msgText.slice(0, 120)}`
           });
-        }
-
-        const sys2 = await InternalMonologueEngine.deliberateAsync(
-          msgText,
-          { ...params, customerProfile: profile },
-          { useLlm: Boolean(params?.deepSystem2Llm) }
-        );
-        if (sys2?.activeSystem2) {
-          res.system2Deliberation = {
-            mode: sys2.mode,
-            selectedBranch: sys2.selectedBranch,
-            branchesCount: (sys2.branches || []).length
-          };
-          res.toolsUsed = [...new Set([...(res.toolsUsed || []), 'g14_system2_deliberation'])];
-        }
-        if (profile) {
-          res.customerProfile = {
-            style: profile.style_preference,
-            budgetSensitivity: profile.budget_sensitivity
-          };
         }
       } catch {}
     }
@@ -742,6 +782,45 @@ export class CentralBrainService {
           revealCatalog: false,
           stage: 'G15_VISION_ERROR',
           toolsUsed: ['g15_sensory_vision']
+        };
+      }
+    }
+
+    // G26 MULTIMODAL DOCUMENT (PDF) & SHORT VIDEO HOOK
+    const docOrVideoAtt = (params?.attachment?.type === 'pdf' || params?.attachment?.type === 'video' || /^data:(?:application\/pdf|video\/)/i.test(params?.attachment?.dataUrl || ''))
+      ? params.attachment
+      : null;
+    if (docOrVideoAtt && docOrVideoAtt.dataUrl) {
+      const mvRes = await G15SensoryEngine.inspectDocumentOrVideoWithGemini({
+        orgId,
+        conversationId,
+        dataUrl: docOrVideoAtt.dataUrl,
+        fileName: docOrVideoAtt.fileName || 'document',
+        userPrompt: trimmedMsg
+      });
+      if (mvRes?.success) {
+        return {
+          success: true,
+          reply: mvRes.replyText,
+          revealCatalog: false,
+          stage: 'G15_DOCUMENT_VIDEO_INSPECTED',
+          sensoryEvent: {
+            sensoryId: mvRes.sensoryId,
+            modality: mvRes.modality,
+            mediaUrl: mvRes.mediaUrl,
+            usedRealMultimodal: mvRes.usedRealMultimodal
+          },
+          citations: [{ source: 'g26_multimodal', label: mvRes.modality === 'PDF_DOC' ? '[G26 PDF Analysis]' : '[G26 Video Analysis]' }],
+          toolsUsed: ['g26_multimodal_sensory']
+        };
+      }
+      if (mvRes?.error) {
+        return {
+          success: true,
+          reply: `Dạ em chưa đọc được tệp đính kèm vì: ${mvRes.error}. Anh/chị thử gửi lại file PDF hoặc Video MP4/WebM dưới 10MB giúp em nhé ạ.`,
+          revealCatalog: false,
+          stage: 'G15_VISION_ERROR',
+          toolsUsed: ['g26_multimodal_sensory']
         };
       }
     }

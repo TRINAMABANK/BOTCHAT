@@ -82,7 +82,9 @@ export const HumanoidChatCard = ({
   onResetChat,
   onMicClick,
   onTriggerAction,
-  onViewProductDetail
+  onViewProductDetail,
+  isAdmin = false,
+  onAdminFeedback
 }) => {
   const scrollRef = useRef(null);
   const latestMsgRef = useRef(null);
@@ -371,7 +373,13 @@ export const HumanoidChatCard = ({
                         : 'bg-[#0A1633]/90 text-slate-100 border border-cyan-500/30 rounded-tl-none backdrop-blur-sm'
                     }`}
                   >
-                    {(msg.attachment?.dataUrl || msg.attachment?.mediaUrl) && (
+                    {msg.attachment && (msg.attachment.type === 'pdf' || msg.attachment.type === 'video') && (
+                      <div className="mb-2 px-2.5 py-1.5 rounded-xl bg-cyan-950/70 border border-cyan-400/40 text-xs text-cyan-200 flex items-center gap-2">
+                        <span>{msg.attachment.type === 'pdf' ? '📄' : '🎬'}</span>
+                        <span className="truncate font-semibold">{msg.attachment.fileName || 'Tệp đính kèm'}</span>
+                      </div>
+                    )}
+                    {(!msg.attachment?.type || msg.attachment.type === 'image') && (msg.attachment?.dataUrl || msg.attachment?.mediaUrl) && (
                       <img
                         src={msg.attachment.dataUrl || msg.attachment.mediaUrl}
                         alt={msg.attachment.fileName || 'Hình ảnh đính kèm'}
@@ -479,27 +487,49 @@ export const HumanoidChatCard = ({
                     }`}
                   >
                     <span>{timeStr}</span>
-                    {!isUser && msg.content && (onSpeakMessage || onStopSpeaking) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (botState === 'speaking' && onStopSpeaking) {
-                            onStopSpeaking();
-                          } else if (onSpeakMessage) {
-                            onSpeakMessage(msg.content);
-                          }
-                        }}
-                        className={`flex items-center space-x-1 py-0.5 px-2 rounded-md border text-[10px] font-medium transition-all ml-2 ${
-                          botState === 'speaking'
-                            ? 'text-rose-300 bg-rose-950/70 border-rose-500/50 shadow-[0_0_8px_rgba(244,63,94,0.4)]'
-                            : 'text-cyan-400/80 hover:text-cyan-200 hover:bg-cyan-950/60 border-transparent hover:border-cyan-500/30'
-                        }`}
-                        title={botState === 'speaking' ? 'Dừng đọc' : 'Nghe Robot đọc câu trả lời này bằng tiếng Việt'}
-                      >
-                        {botState === 'speaking' ? <VolumeX size={11} /> : <Volume2 size={11} />}
-                        <span>{botState === 'speaking' ? 'Dừng đọc' : 'Đọc lại'}</span>
-                      </button>
-                    )}
+                    <div className="flex items-center space-x-1.5">
+                      {!isUser && isAdmin && onAdminFeedback && msg.content && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onAdminFeedback(msg, true)}
+                            className="px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-950/40 hover:bg-emerald-900/60 text-emerald-300 text-[10px]"
+                            title="Thưởng Dopamine G14: Câu trả lời chuẩn"
+                          >
+                            👍
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onAdminFeedback(msg, false)}
+                            className="px-1.5 py-0.5 rounded border border-rose-500/30 bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-[10px]"
+                            title="Ghi chú sửa sai Pain G14 cho não học"
+                          >
+                            👎
+                          </button>
+                        </>
+                      )}
+                      {!isUser && msg.content && (onSpeakMessage || onStopSpeaking) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (botState === 'speaking' && onStopSpeaking) {
+                              onStopSpeaking();
+                            } else if (onSpeakMessage) {
+                              onSpeakMessage(msg.content);
+                            }
+                          }}
+                          className={`flex items-center space-x-1 py-0.5 px-2 rounded-md border text-[10px] font-medium transition-all ml-1 ${
+                            botState === 'speaking'
+                              ? 'text-rose-300 bg-rose-950/70 border-rose-500/50 shadow-[0_0_8px_rgba(244,63,94,0.4)]'
+                              : 'text-cyan-400/80 hover:text-cyan-200 hover:bg-cyan-950/60 border-transparent hover:border-cyan-500/30'
+                          }`}
+                          title={botState === 'speaking' ? 'Dừng đọc' : 'Nghe Robot đọc câu trả lời này bằng tiếng Việt'}
+                        >
+                          {botState === 'speaking' ? <VolumeX size={11} /> : <Volume2 size={11} />}
+                          <span>{botState === 'speaking' ? 'Dừng đọc' : 'Đọc lại'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

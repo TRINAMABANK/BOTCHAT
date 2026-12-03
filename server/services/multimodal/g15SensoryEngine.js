@@ -13,17 +13,21 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
 import { randomUUID } from 'crypto';
 import db from '../../db.js';
 import { callGemini } from '../../geminiService.js';
 import { VisionIntelligenceEngine } from './visionIntelligenceEngine.js';
 import { isSafePublicUrl } from '../../utils/ssrfProtection.js';
 
+const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']);
 const SUPPORTED_AUDIO_MIMES = new Set(['audio/webm', 'audio/mp3', 'audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/aac']);
+const SUPPORTED_DOC_MIMES = new Set(['application/pdf']);
+const SUPPORTED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 
 export class G15SensoryEngine {
   /**
@@ -54,7 +58,11 @@ export class G15SensoryEngine {
         'audio/mp3': 'mp3',
         'audio/mpeg': 'mp3',
         'audio/wav': 'wav',
-        'audio/ogg': 'ogg'
+        'audio/ogg': 'ogg',
+        'application/pdf': 'pdf',
+        'video/mp4': 'mp4',
+        'video/webm': 'webm',
+        'video/quicktime': 'mov'
       };
       const ext = extMap[parsed.mimeType] || 'bin';
       const dir = path.resolve(__dirname, '../../../public/uploads/sensory');
@@ -301,6 +309,114 @@ Trả về JSON duy nhất: { "transcript": "...", "emotionTone": "CALM", "confi
       usedRealAudio,
       transcript: finalTranscript,
       emotionTone
+    };
+  }
+
+  /**
+   * G26 Multimodal Upgrade: Inspect uploaded Competitor PDF Quote / Tender Doc OR Short Video Clip
+   */
+  static async inspectDocumentOrVideoWithGemini({
+    orgId = 'org_default',
+    conversationId = null,
+    dataUrl = null,
+    fileName = 'document',
+    userPrompt = ''
+  } = {}) {
+    const parsed = this.parseDataUrl(dataUrl);
+    if (!parsed) {
+      return { success: false, error: 'Định dạng tệp tin đính kèm không hợp lệ.' };
+    }
+    const isPdf = SUPPORTED_DOC_MIMES.has(parsed.mimeType);
+    const isVideo = SUPPORTED_VIDEO_MIMES.has(parsed.mimeType);
+    if (!isPdf && !isVideo) {
+      return { success: false, error: 'Chỉ hỗ trợ tệp PDF hoặc Video ngắn (MP4, WebM, MOV).' };
+    }
+    if (parsed.byteSize > 10 * 1024 * 1024) {
+      return { success: false, error: 'Tệp PDF/Video vượt quá giới hạn 10MB.' };
+    }
+
+    const savedUrl = this.saveSensoryMedia(parsed, fileName, 10 * 1024 * 1024);
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+    let extractedPdfText = '';
+    let aiAnalysis = null;
+    let usedRealMultimodal = false;
+
+    if (isPdf) {
+      try {
+        const pdfParse = require('pdf-parse');
+        const pdfData = await pdfParse(Buffer.from(parsed.base64Data, 'base64'));
+        extractedPdfText = String(pdfData?.text || '').trim().slice(0, 8000);
+      } catch {}
+
+      if (apiKey && !apiKey.includes('your_') && apiKey.trim().length >= 8) {
+        try {
+          const catalogSample = await db.all('SELECT name, field, price FROM products WHERE is_active = 1 LIMIT 25').catch(() => []);
+          const catStr = (catalogSample || []).map((p) => `${p.name} (${Number(p.price || 0).toLocaleString('vi-VN')}đ)`).join('; ');
+          const pdfPrompt = `Bạn là Chuyên gia Đối Chiếu Báo Giá & Hồ Sơ Kỹ Thuật của TRÍ AI (Sáng lập Anh Quang Nhựt Trí – Hotline: 0982441446).
+Khách hàng vừa gửi file PDF "${fileName}" với yêu cầu: "${userPrompt || 'Nhờ AI đọc và phân tích tài liệu PDF này'}".
+${extractedPdfText ? `NỘI DUNG TRÍCH XUẤT TỪ PDF:\n"""${extractedPdfText}"""` : 'Hãy đọc trực tiếp file PDF đính kèm.'}
+MỘT SỐ SẢN PHẨM TRONG KHO CỦA ANH TRÍ: ${catStr}
+
+Hãy phân tích rõ:
+1. Tài liệu nói về sản phẩm/báo giá/lỗi gì (CHỈ nêu thông số thực có trong PDF, không bịa).
+2. Nếu là báo giá đối thủ hoặc danh sách thiết bị cần mua, gợi ý phương án đối ứng chuẩn chính hãng + VAT 10% + bảo hành tận nơi từ kho của Anh Trí.
+Trả về JSON: { "category": "COMPETITOR_QUOTE | TENDER_SPEC | TECHNICAL_PDF", "detectedModel": "Model chính hoặc null", "replyText": "Câu trả lời chi tiết bằng tiếng Việt xưng em - anh/chị" }`;
+
+          const parts = extractedPdfText
+            ? [{ text: pdfPrompt }]
+            : [{ text: pdfPrompt }, { inline_data: { mime_type: 'application/pdf', data: parsed.base64Data } }];
+          const rawJson = await callGemini([{ role: 'user', parts }], { apiKey, temperature: 0.2, jsonMode: true, timeoutMs: 18000 });
+          if (rawJson) {
+            aiAnalysis = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(/```$/i, '').trim());
+            usedRealMultimodal = true;
+          }
+        } catch {}
+      }
+    } else if (isVideo && apiKey && !apiKey.includes('your_') && apiKey.trim().length >= 8) {
+      try {
+        const videoPrompt = `Bạn là Chuyên gia Kỹ Thuật Thiết Bị Kho Quỹ/Văn Phòng của TRÍ AI (Anh Quang Nhựt Trí – 0982441446).
+Khách gửi video "${fileName}" kèm mô tả: "${userPrompt || 'Kiểm tra giúp tình trạng máy trong video'}".
+Hãy quan sát hình ảnh và lắng nghe âm thanh trong video (tiếng kẹt tiền, motor, mã lỗi trên màn hình...) để chẩn đoán trung thực.
+Trả về JSON: { "category": "VIDEO_HARDWARE_CHECK", "detectedModel": "Model nếu thấy hoặc null", "hardwareErrorCode": "Mã lỗi nếu thấy hoặc null", "replyText": "Chẩn đoán chi tiết + hướng dẫn kiểm tra an toàn + mời liên hệ 0982441446 nếu cần thợ tận nơi" }`;
+        const rawJson = await callGemini(
+          [{ role: 'user', parts: [{ text: videoPrompt }, { inline_data: { mime_type: parsed.mimeType, data: parsed.base64Data } }] }],
+          { apiKey, temperature: 0.2, jsonMode: true, timeoutMs: 22000 }
+        );
+        if (rawJson) {
+          aiAnalysis = JSON.parse(rawJson.replace(/^```json\s*/i, '').replace(/```$/i, '').trim());
+          usedRealMultimodal = true;
+        }
+      } catch {}
+    }
+
+    if (!aiAnalysis) {
+      const snippet = extractedPdfText ? `\n\n**Nội dung đọc được từ PDF:**\n> ${extractedPdfText.slice(0, 350)}...` : '';
+      aiAnalysis = {
+        category: isPdf ? 'PDF_DOCUMENT' : 'VIDEO_CLIP',
+        detectedModel: null,
+        hardwareErrorCode: null,
+        replyText: isPdf
+          ? `Dạ em đã tiếp nhận tệp PDF **${fileName}** của anh/chị rồi ạ!${snippet}\n\nAnh/chị cho em biết thêm model hoặc số lượng anh/chị đang cần đối chiếu giá/thông số, hoặc gọi trực tiếp **0982441446 (Anh Trí)** để bên em lên phương án tối ưu nhất kèm hóa đơn VAT 10% nhé ạ.`
+          : `Dạ em đã nhận được video **${fileName}** của anh/chị rồi ạ! Để kỹ thuật viên bên em bắt bệnh chính xác tiếng máy hoặc mã lỗi trong clip, anh/chị có thể nhắn thêm tên model máy hoặc gửi trực tiếp qua Zalo/Hotline **0982441446 (Anh Trí)** để được hỗ trợ tức thì nhé ạ.`
+      };
+    }
+
+    const sensoryId = `${isPdf ? 'pdf' : 'vid'}_${Date.now()}_${randomUUID().slice(0, 6)}`;
+    await db.run(
+      `INSERT INTO g15_sensory_events (sensory_id, org_id, conversation_id, modality, media_url, detected_category, detected_model, detected_error_code, confidence_score, analysis_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [sensoryId, orgId, conversationId, isPdf ? 'PDF_DOC' : 'VIDEO', savedUrl, aiAnalysis.category, aiAnalysis.detectedModel || null, aiAnalysis.hardwareErrorCode || null, usedRealMultimodal ? 0.9 : 0.75, JSON.stringify({ ...aiAnalysis, usedRealMultimodal }), new Date().toISOString()]
+    ).catch(() => {});
+
+    return {
+      success: true,
+      sensoryId,
+      modality: isPdf ? 'PDF_DOC' : 'VIDEO',
+      usedRealMultimodal,
+      mediaUrl: savedUrl,
+      category: aiAnalysis.category,
+      detectedModel: aiAnalysis.detectedModel || null,
+      replyText: aiAnalysis.replyText
     };
   }
 

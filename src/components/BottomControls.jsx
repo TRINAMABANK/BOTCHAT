@@ -70,17 +70,26 @@ export const BottomControls = ({
 
   const displayInputValue = isListening && interimText ? interimText : inputText;
 
-  const readImageFile = (file) => {
-    if (!file || !file.type?.startsWith('image/')) return;
-    if (file.size > 5 * 1024 * 1024) {
-      alert('Ảnh vượt quá giới hạn 5MB. Vui lòng chọn ảnh nhỏ hơn ạ.');
+  const readAttachmentFile = (file) => {
+    if (!file) return;
+    const mime = String(file.type || '').toLowerCase();
+    const isImg = mime.startsWith('image/');
+    const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+    const isVideo = mime.startsWith('video/');
+    if (!isImg && !isPdf && !isVideo) {
+      alert('Hiện hỗ trợ đính kèm Ảnh, file PDF (báo giá đối thủ/tài liệu), hoặc Video ngắn (MP4/WebM/MOV) ạ.');
+      return;
+    }
+    const maxBytes = isImg ? 5 * 1024 * 1024 : 10 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      alert(isImg ? 'Ảnh vượt quá giới hạn 5MB ạ.' : 'Tệp PDF/Video vượt quá giới hạn 10MB ạ.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       setAttachedImage({
-        type: 'image',
-        fileName: file.name || 'photo.jpg',
+        type: isImg ? 'image' : (isPdf ? 'pdf' : 'video'),
+        fileName: file.name || (isPdf ? 'tai-lieu.pdf' : 'clip.mp4'),
         dataUrl: String(reader.result || '')
       });
     };
@@ -89,7 +98,7 @@ export const BottomControls = ({
 
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
-    if (file) readImageFile(file);
+    if (file) readAttachmentFile(file);
     e.target.value = '';
   };
 
@@ -101,7 +110,7 @@ export const BottomControls = ({
         const file = item.getAsFile();
         if (file) {
           e.preventDefault();
-          readImageFile(file);
+          readAttachmentFile(file);
         }
         break;
       }
@@ -111,7 +120,10 @@ export const BottomControls = ({
   const handleSubmit = (e) => {
     e?.preventDefault();
     if ((!inputText.trim() && !attachedImage) || isThinking || isStreaming) return;
-    const msgOut = inputText.trim() || 'Nhờ TRÍ AI kiểm tra hình ảnh này giúp em';
+    const defaultPrompt = attachedImage?.type === 'pdf'
+      ? 'Nhờ TRÍ AI đọc và đối chiếu tệp PDF này giúp em'
+      : (attachedImage?.type === 'video' ? 'Nhờ TRÍ AI kiểm tra giúp video tình trạng máy này' : 'Nhờ TRÍ AI kiểm tra hình ảnh này giúp em');
+    const msgOut = inputText.trim() || defaultPrompt;
     onSendMessage(msgOut, undefined, null, attachedImage);
     setInputText('');
     setAttachedImage(null);
@@ -188,9 +200,15 @@ export const BottomControls = ({
       {attachedImage && (
         <div className="mb-2 px-3 py-2 rounded-2xl bg-[#081736]/95 border border-cyan-400/50 flex items-center justify-between gap-2 w-fit max-w-full">
           <div className="flex items-center gap-2 min-w-0">
-            <img src={attachedImage.dataUrl} alt={attachedImage.fileName} className="w-10 h-10 rounded-lg object-cover border border-cyan-500/40" />
-            <div className="text-xs text-cyan-200 truncate max-w-[200px]">
-              👁️ G15 Vision: <span className="text-white font-semibold">{attachedImage.fileName}</span>
+            {attachedImage.type === 'image' ? (
+              <img src={attachedImage.dataUrl} alt={attachedImage.fileName} className="w-10 h-10 rounded-lg object-cover border border-cyan-500/40" />
+            ) : (
+              <div className="w-10 h-10 rounded-lg bg-cyan-950 border border-cyan-500/40 flex items-center justify-center text-base">
+                {attachedImage.type === 'pdf' ? '📄' : '🎬'}
+              </div>
+            )}
+            <div className="text-xs text-cyan-200 truncate max-w-[220px]">
+              {attachedImage.type === 'pdf' ? '📄 PDF' : (attachedImage.type === 'video' ? '🎬 Video' : '👁️ Ảnh')}: <span className="text-white font-semibold">{attachedImage.fileName}</span>
             </div>
           </div>
           <button
@@ -207,7 +225,7 @@ export const BottomControls = ({
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif"
+          accept="image/png,image/jpeg,image/webp,image/gif,.pdf,application/pdf,video/mp4,video/webm,video/quicktime"
           onChange={handleFileChange}
           className="hidden"
         />
@@ -238,12 +256,12 @@ export const BottomControls = ({
             className="flex-1 bg-transparent text-xs sm:text-sm text-slate-100 placeholder-slate-400 outline-none"
           />
 
-          {/* Attachment Icon (G15 Vision) */}
+          {/* Attachment Icon (G15 Vision + G26 PDF/Video) */}
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
             className={`p-1 flex-shrink-0 transition-colors ${attachedImage ? 'text-cyan-300' : 'text-slate-400 hover:text-cyan-300'}`}
-            title="Gửi ảnh máy, mã lỗi hoặc hóa đơn (G15 Vision)"
+            title="Gửi Ảnh, PDF báo giá hoặc Video lỗi máy (G15/G26)"
           >
             <Paperclip size={18} />
           </button>
