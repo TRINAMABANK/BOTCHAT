@@ -25,32 +25,53 @@ const clarificationSessions = new Map();
 
 export class SecretaryAgent {
   /**
-   * Helper parse date and time from Vietnamese text
+   * Helper parse date and time from Vietnamese text (anchored to Vietnam UTC+7)
    */
   static parseDateTimeSpec(text = '') {
     const raw = text.toLowerCase().trim();
-    const now = new Date(); // Local / Server time
+    const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+    const vnNow = new Date(Date.now() + VN_OFFSET_MS); // Shifted UTC frame representing VN local wall-clock
 
-    let targetDate = new Date(now);
+    // 0. Relative offsets: "5 phút nữa", "15p nữa", "1 tiếng nữa", "2 giờ nữa"
+    const relMatch = raw.match(/(\d+)\s*(phút|phut|p|giờ|gio|tiếng|tieng)\s*(?:nữa|nua|tới|toi|sau)/i);
+    if (relMatch) {
+      const qty = Math.max(1, parseInt(relMatch[1], 10));
+      const unit = relMatch[2].toLowerCase();
+      const deltaMs = /giờ|gio|tiếng|tieng/.test(unit) ? qty * 60 * 60 * 1000 : qty * 60 * 1000;
+      const fireDate = new Date(Date.now() + deltaMs);
+      const vnFire = new Date(fireDate.getTime() + VN_OFFSET_MS);
+      const fh = String(vnFire.getUTCHours()).padStart(2, '0');
+      const fm = String(vnFire.getUTCMinutes()).padStart(2, '0');
+      return {
+        isoString: fireDate.toISOString(),
+        hasExplicitDate: true,
+        hasExplicitTime: true,
+        rawDateStr: `sau ${qty} ${/giờ|gio|tiếng|tieng/.test(unit) ? 'tiếng' : 'phút'}`,
+        rawTimeStr: `${fh}:${fm}`,
+        formattedTime: `${fh}:${fm}`,
+        formattedDate: `${vnFire.getUTCDate()}/${vnFire.getUTCMonth() + 1}/${vnFire.getUTCFullYear()}`
+      };
+    }
+
+    let targetVn = new Date(vnNow.getTime());
     let hasExplicitDate = false;
     let hasExplicitTime = false;
     let rawDateStr = '';
     let rawTimeStr = '';
 
-    // 1. Phân tích Ngày
+    // 1. Phân tích Ngày (dựa trên wall-clock VN thông qua UTC methods trên Date đã cộng +7h)
     if (/ngày mai|ngay mai|mai\b/i.test(raw)) {
-      targetDate.setDate(targetDate.getDate() + 1);
+      targetVn.setUTCDate(targetVn.getUTCDate() + 1);
       hasExplicitDate = true;
       rawDateStr = 'ngày mai';
-    } else if (/hôm nay|hom nay|nay\b/i.test(raw)) {
+    } else if (/hôm nay|hom nay|tối nay|toi nay|chiều nay|chieu nay|sáng nay|sang nay|nay\b/i.test(raw)) {
       hasExplicitDate = true;
       rawDateStr = 'hôm nay';
     } else if (/ngày kia|ngay kia/i.test(raw)) {
-      targetDate.setDate(targetDate.getDate() + 2);
+      targetVn.setUTCDate(targetVn.getUTCDate() + 2);
       hasExplicitDate = true;
       rawDateStr = 'ngày kia';
     } else {
-      // Thứ trong tuần (Thứ 2 -> Thứ 7, Chủ nhật)
       const thuMatch = raw.match(/thứ\s*([2-7]|hai|ba|tư|tu|năm|nam|sáu|sau|bảy|bay)|chủ\s*nhật|chu\s*nhat/i);
       if (thuMatch) {
         hasExplicitDate = true;
@@ -65,10 +86,10 @@ export class SecretaryAgent {
         };
         const dayKey = (thuMatch[1] || 'chủ nhật').toLowerCase();
         const targetDay = targetDayMap[dayKey] !== undefined ? targetDayMap[dayKey] : 5;
-        const currentDay = now.getDay();
+        const currentDay = vnNow.getUTCDay();
         let daysAhead = targetDay - currentDay;
-        if (daysAhead <= 0) daysAhead += 7; // Next occurrence
-        targetDate.setDate(targetDate.getDate() + daysAhead);
+        if (daysAhead <= 0) daysAhead += 7;
+        targetVn.setUTCDate(targetVn.getUTCDate() + daysAhead);
         const dayNames = {
           '2': 'thứ Hai', 'hai': 'thứ Hai',
           '3': 'thứ Ba', 'ba': 'thứ Ba',
@@ -80,21 +101,20 @@ export class SecretaryAgent {
         };
         rawDateStr = dayNames[dayKey] || `thứ ${dayKey}`;
       } else {
-        // Ngày cụ thể dd/mm hoặc dd tháng mm
         const dateMatch = raw.match(/(?:ngày\s+)?(\d{1,2})(?:[\/\-]|\s+tháng\s+)(\d{1,2})(?:[\/\-](\d{4}))?/i);
         if (dateMatch) {
           hasExplicitDate = true;
           const day = parseInt(dateMatch[1], 10);
           const month = parseInt(dateMatch[2], 10) - 1;
-          const year = dateMatch[3] ? parseInt(dateMatch[3], 10) : now.getFullYear();
-          targetDate.setFullYear(year, month, day);
+          const year = dateMatch[3] ? parseInt(dateMatch[3], 10) : vnNow.getUTCFullYear();
+          targetVn.setUTCFullYear(year, month, day);
           rawDateStr = `ngày ${day}/${month + 1}`;
         }
       }
     }
 
-    // 2. Phân tích Giờ
-    let hour = 8; // Default morning
+    // 2. Phân tích Giờ (VN wall-clock)
+    let hour = 8;
     let minute = 0;
 
     const timeMatch = raw.match(/(\d{1,2})(?::(\d{2})|h(?:(\d{2}))?|\s*giờ(?:\s*(\d{2}))?)\s*(sáng|trưa|chiều|tối)?/i);
@@ -132,16 +152,22 @@ export class SecretaryAgent {
       rawTimeStr = '20:00';
     }
 
-    targetDate.setHours(hour, minute, 0, 0);
+    targetVn.setUTCHours(hour, minute, 0, 0);
+    // If user gave only an explicit time today (no date keyword) and that time already passed, roll to tomorrow
+    if (!hasExplicitDate && hasExplicitTime && targetVn.getTime() <= vnNow.getTime()) {
+      targetVn.setUTCDate(targetVn.getUTCDate() + 1);
+      rawDateStr = 'ngày mai';
+    }
+    const utcFireDate = new Date(targetVn.getTime() - VN_OFFSET_MS);
 
     return {
-      isoString: targetDate.toISOString(),
+      isoString: utcFireDate.toISOString(),
       hasExplicitDate,
       hasExplicitTime,
       rawDateStr,
       rawTimeStr,
       formattedTime: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
-      formattedDate: `${targetDate.getDate()}/${targetDate.getMonth() + 1}/${targetDate.getFullYear()}`
+      formattedDate: `${targetVn.getUTCDate()}/${targetVn.getUTCMonth() + 1}/${targetVn.getUTCFullYear()}`
     };
   }
 
@@ -456,20 +482,23 @@ export class SecretaryAgent {
     //      "Thứ Sáu nhắc anh hoàn thành báo cáo mua sắm."
     //      "Ngày 30/11 nhắc anh kiểm tra tiến độ đơn hàng PO."
     // -------------------------------------------------------------
-    const isTaskCreation = /(?:nhac\s+(?:anh|toi)|len\s+lich|tao\s+viec|them\s+viec|ghi\s+viec)/i.test(unaccented) ||
+    const isTaskCreation = /(?:nhac\s+(?:anh|toi)|len\s+lich|tao\s+viec|them\s+viec|ghi\s+viec|hen\s+(?:anh|gap|goi|hop|lich))/i.test(unaccented) ||
       intentResult.primaryIntent === 'SECRETARY_TASK' ||
-      intentResult.primaryIntent === 'REMINDER';
+      intentResult.primaryIntent === 'REMINDER' ||
+      intentResult.primaryIntent === 'APPOINTMENT';
 
     if (isTaskCreation) {
       // 1. Trích xuất nội dung công việc
       let cleanTask = message
         .replace(/^(?:thư ký(?: ơi| riêng)?(?:,)?\s*)/i, '')
-        .replace(/(?:ngày mai|sáng mai|chiều mai|tối mai|trưa mai|hôm nay|thứ [2-7]|thứ hai|thứ ba|thứ tư|thứ năm|thứ sáu|thứ bảy|chủ nhật|ngày \d+[\/\-]\d+|\d+h|\d+\s*giờ(?:\s*sáng|\s*chiều)?)/gi, '')
-        .replace(/(?:nhắc anh|nhắc tôi|lên lịch|tạo việc|thêm việc|ghi việc|nhớ nhắc|giúp anh|cho anh)/gi, '')
+        .replace(/\d+\s*(?:phút|phut|p|giờ|gio|tiếng|tieng)\s*(?:nữa|nua|tới|toi|sau)/gi, '')
+        .replace(/(?:vào\s+lúc|lúc)\s*\d{1,2}(?::\d{2}|h\d{0,2}|\s*giờ\s*\d{0,2})(?:\s*(?:sáng|trưa|chiều|tối))?/gi, '')
+        .replace(/(?:ngày mai|sáng mai|chiều mai|tối mai|trưa mai|hôm nay|tối nay|chiều nay|sáng nay|ngày kia|thứ [2-7]|thứ hai|thứ ba|thứ tư|thứ năm|thứ sáu|thứ bảy|chủ nhật|ngày \d+[\/\-]\d+|\d{1,2}:\d{2}|\d+h\d{0,2}|\d+\s*giờ(?:\s*sáng|\s*trưa|\s*chiều|\s*tối)?)/gi, '')
+        .replace(/(?:nhắc anh|nhắc tôi|lên lịch|đặt lịch hẹn|đặt lịch|hẹn lịch|tạo việc|thêm việc|ghi việc|nhớ nhắc|giúp anh|cho anh)/gi, '')
         .trim();
 
       // Bỏ các từ nối đầu câu thừa
-      cleanTask = cleanTask.replace(/^(?:là|rằng|về việc|việc)\s+/i, '').trim();
+      cleanTask = cleanTask.replace(/^(?:là|rằng|về việc|việc|để)\s+/i, '').trim();
       if (!cleanTask || cleanTask.length < 2) {
         cleanTask = 'Công việc cần thực hiện';
       }
@@ -515,7 +544,7 @@ export class SecretaryAgent {
       });
 
       const dayDisplay = timeParsed.rawDateStr ? timeParsed.rawDateStr : `ngày ${timeParsed.formattedDate}`;
-      const reply = `Dạ, em đã tạo lịch nhắc lúc ${timeParsed.formattedTime} ${dayDisplay} cho công việc **"${cleanTask}"** của Anh Trí (đã ghi nhận nhiệm vụ vào To-do List). Em sẽ thông báo cho anh tại nút Nhắc việc.`;
+      const reply = `Dạ, em đã tạo lịch nhắc lúc ${timeParsed.formattedTime} ${dayDisplay} cho công việc **"${cleanTask}"** của Anh Trí (đã ghi nhận nhiệm vụ vào To-do List). Em sẽ thông báo cho anh tại nút Nhắc việc và nhắn Telegram đúng giờ ạ.`;
 
       return ResponseEngine.formatResponse({
         replyText: reply,

@@ -1772,6 +1772,11 @@ export class CentralBrainService {
     // Non-product intents are handled directly; NEVER leak into Sales Engine!
     // -------------------------------------------------------------------------
     if (intentResult.primaryIntent === 'APPOINTMENT') {
+      if (enrichedContext.userContext?.isOwner || enrichedContext.userContext?.role === 'OWNER') {
+        const res = await SecretaryAgent.handleSecretaryConversation(enrichedContext);
+        ContextEngine.updateSessionContext(conversationId, { lastIntent: 'SECRETARY_TASK', lastTimeSpec: intentResult.slots?.timeSpec });
+        return res;
+      }
       const res = await AppointmentHandler.handleAppointment(enrichedContext);
       ContextEngine.updateSessionContext(conversationId, { lastIntent: 'APPOINTMENT', lastTimeSpec: intentResult.slots?.timeSpec });
       return res;

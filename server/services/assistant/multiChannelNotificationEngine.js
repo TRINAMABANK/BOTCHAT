@@ -16,6 +16,7 @@
 
 import { db } from '../../db.js';
 import crypto from 'crypto';
+import { TelegramBotService, resolveTelegramConfig, escapeTelegramHtml } from '../telegram/telegramBotService.js';
 
 export class MultiChannelNotificationEngine {
   /**
@@ -29,16 +30,18 @@ export class MultiChannelNotificationEngine {
     priority = 'NORMAL',
     taskId = null,
     reminderId = null,
-    channels = ['IN_APP', 'PUSH'] // 'IN_APP', 'PUSH', 'EMAIL', 'TELEGRAM'
+    channels = ['IN_APP', 'PUSH'], // 'IN_APP', 'PUSH', 'EMAIL', 'TELEGRAM'
+    bypassQuietHours = false,
+    telegramReplyMarkup = undefined
   }) {
     if (!title || !content) {
       throw new Error('Tiêu đề và nội dung thông báo không được để trống.');
     }
 
-    // 1. Kiểm tra giờ yên lặng (Quiet Hours)
+    // 1. Kiểm tra giờ yên lặng (Quiet Hours) — bỏ qua nếu là lịch nhắc hẹn chủ động hoặc URGENT
     const prefs = await this.getUserPreferences(userId);
-    const isQuiet = this.isInQuietHours(prefs);
-    if (isQuiet && priority !== 'URGENT') {
+    const isQuiet = !bypassQuietHours && priority !== 'URGENT' && this.isInQuietHours(prefs);
+    if (isQuiet) {
       console.log(`[NOTIFICATION] User ${userId} is currently in Quiet Hours (${prefs.quiet_hours_start} - ${prefs.quiet_hours_end}). Muting non-urgent notifications.`);
     }
 
@@ -76,7 +79,8 @@ export class MultiChannelNotificationEngine {
         userId,
         title,
         content,
-        prefs
+        prefs,
+        replyMarkup: telegramReplyMarkup
       });
       results.push(telegramResult);
     }
@@ -103,12 +107,14 @@ export class MultiChannelNotificationEngine {
     if (!pref) {
       const nowIso = new Date().toISOString();
       const prefId = `pref_${userId}`;
+      const tgCfg = resolveTelegramConfig();
+      const enableTg = tgCfg.isConfigured && userId === 'owner_tri' ? 1 : 0;
       await db.run(
         `INSERT INTO notification_preferences (
-          pref_id, user_id, tenant_id, enable_in_app, enable_push, enable_email, enable_telegram,
+          pref_id, user_id, tenant_id, enable_in_app, enable_push, enable_email, enable_telegram, telegram_chat_id,
           quiet_hours_start, quiet_hours_end, created_at, updated_at
-        ) VALUES (?, ?, 'default', 1, 1, 0, 0, '22:00', '07:00', ?, ?)`,
-        [prefId, userId, nowIso, nowIso]
+        ) VALUES (?, ?, 'default', 1, 1, 0, ?, ?, '22:00', '07:00', ?, ?)`,
+        [prefId, userId, enableTg, enableTg ? tgCfg.ownerChatId : null, nowIso, nowIso]
       );
       pref = await db.get(`SELECT * FROM notification_preferences WHERE user_id = ?`, [userId]);
     }
@@ -150,8 +156,15 @@ export class MultiChannelNotificationEngine {
    */
   static isInQuietHours(prefs) {
     if (!prefs || !prefs.quiet_hours_start || !prefs.quiet_hours_end) return false;
-    const now = new Date();
-    const currentMins = now.getHours() * 60 + now.getMinutes();
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).formatToParts(new Date());
+    const h = Number(parts.find((p) => p.type === 'hour')?.value || 0);
+    const m = Number(parts.find((p) => p.type === 'minute')?.value || 0);
+    const currentMins = h * 60 + m;
 
     const [startH, startM] = prefs.quiet_hours_start.split(':').map(Number);
     const [endH, endM] = prefs.quiet_hours_end.split(':').map(Number);
@@ -251,9 +264,10 @@ export class MultiChannelNotificationEngine {
   }
 
   // --- KÊNH TELEGRAM ---
-  static async _sendTelegram({ userId, title, content, prefs }) {
-    const chatId = prefs.telegram_chat_id || process.env.TELEGRAM_OWNER_CHAT_ID || process.env.TELEGRAM_CHAT_ID;
-    const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  static async _sendTelegram({ userId, title, content, prefs, replyMarkup = undefined }) {
+    const tgCfg = resolveTelegramConfig({ ownerChatId: prefs?.telegram_chat_id || undefined });
+    const chatId = prefs?.telegram_chat_id || tgCfg.ownerChatId;
+    const botToken = tgCfg.botToken;
 
     if (!chatId || !botToken) {
       await this._logDelivery({
@@ -269,20 +283,13 @@ export class MultiChannelNotificationEngine {
 
     try {
       console.log(`[TELEGRAM NOTIFICATION] Sending to chat ${chatId}: ${title}`);
-      const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: `🔔 <b>${title}</b>\n\n${content}`,
-          parse_mode: 'HTML'
-        }),
-        signal: AbortSignal.timeout(5000)
+      const htmlText = `🔔 <b>${escapeTelegramHtml(title)}</b>\n\n${escapeTelegramHtml(content)}`;
+      await TelegramBotService.sendMessage({
+        chatId,
+        botToken,
+        textHtml: htmlText,
+        replyMarkup
       });
-      const data = await res.json();
-      if (!data.ok) {
-        throw new Error(data.description || 'Telegram API returned non-ok response');
-      }
 
       await this._logDelivery({
         userId,

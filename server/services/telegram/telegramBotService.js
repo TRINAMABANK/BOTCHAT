@@ -1,0 +1,563 @@
+/**
+ * TELEGRAM BOT SERVICE – CỔNG GIAO TIẾP 2 CHIỀU & NHẮC HẸN CHO CHỦ DOANH NGHIỆP
+ *
+ * Responsibilities:
+ * - Outbound Telegram API helpers (sendMessage, sendDocument, answerCallbackQuery, sendChatAction, setWebhook).
+ * - Strict webhook authentication (X-Telegram-Bot-Api-Secret-Token + Owner chat/user verification).
+ * - Two-way command & natural conversation routing for Anh Trí (Owner):
+ *   /start, /help, /lich, /nhac, /xong, /hoan, /baocao, /baogia, and free-text Brain chat + PDF attachment.
+ * - Safe callback_query actions on reminder alerts (Complete task / Snooze 15m).
+ */
+
+import crypto from 'crypto';
+import { db } from '../../db.js';
+import { TaskEngine } from '../secretary/taskEngine.js';
+import { ReminderEngine } from '../secretary/reminderEngine.js';
+import { SecretaryAgent } from '../secretary/secretaryAgent.js';
+import { QuotationService } from '../quotationService.js';
+import { G17G29FinancialCausalEngine } from '../intelligence/g17G29FinancialCausalEngine.js';
+
+const processedUpdates = new Map(); // update_id -> timestamp (dedupe retries)
+const MAX_PROCESSED_CACHE = 500;
+const VN_TZ = 'Asia/Ho_Chi_Minh';
+
+function getCentralBrainLazy() {
+  return import('../centralBrainService.js').then((m) => m.CentralBrainService || m.default);
+}
+
+/**
+ * Derive deterministic webhook secret when TELEGRAM_WEBHOOK_SECRET is not explicitly provided.
+ * Safe across restarts as long as env/botToken stay stable.
+ */
+export function resolveTelegramConfig(overrides = {}) {
+  const botToken = overrides.botToken ?? process.env.TELEGRAM_BOT_TOKEN ?? '';
+  const ownerChatId = String(
+    overrides.ownerChatId ??
+    process.env.TELEGRAM_OWNER_CHAT_ID ??
+    process.env.TELEGRAM_CHAT_ID ??
+    ''
+  ).trim();
+  const explicitSecret = overrides.webhookSecret ?? process.env.TELEGRAM_WEBHOOK_SECRET ?? '';
+  const fallbackKey = process.env.ADMIN_SECRET || process.env.JWT_SECRET || 'tri_ai_webhook_fallback_key';
+  const webhookSecret = explicitSecret || (
+    botToken
+      ? crypto.createHmac('sha256', fallbackKey).update(`tg_webhook:${botToken}`).digest('hex').slice(0, 48)
+      : ''
+  );
+
+  return {
+    botToken: String(botToken || '').trim(),
+    ownerChatId,
+    webhookSecret,
+    isConfigured: Boolean(botToken && ownerChatId)
+  };
+}
+
+/**
+ * Timing-safe verification of X-Telegram-Bot-Api-Secret-Token header.
+ */
+export function verifyWebhookSecret(receivedToken = '', expectedSecret = '') {
+  const rec = Buffer.from(String(receivedToken || ''), 'utf8');
+  const exp = Buffer.from(String(expectedSecret || ''), 'utf8');
+  if (!rec.length || !exp.length || rec.length !== exp.length) return false;
+  return crypto.timingSafeEqual(rec, exp);
+}
+
+/**
+ * Escape HTML special chars safely before injecting Telegram HTML tags.
+ */
+export function escapeTelegramHtml(text = '') {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Convert Brain Markdown output into clean, valid Telegram HTML.
+ */
+export function formatMarkdownToTelegramHtml(markdown = '') {
+  const lines = String(markdown || '').split('\n');
+  const converted = lines.map((line) => {
+    let safe = escapeTelegramHtml(line);
+    // Headings -> Bold line
+    safe = safe.replace(/^#{1,6}\s+(.+)$/, '<b>$1</b>');
+    // Bullet points
+    safe = safe.replace(/^(\s*)[-*]\s+/, '$1• ');
+    // Links: [text](https://...) or relative /api/...
+    safe = safe.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_m, label, url) => {
+      const fullUrl = url.startsWith('/') ? `https://quangnhuttri.com${url}` : url;
+      return `<a href="${fullUrl.replace(/"/g, '%22')}">${label}</a>`;
+    });
+    // Inline code
+    safe = safe.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    // Bold **text**
+    safe = safe.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    // Italic *text* (avoid touching bare asterisks inside math/prices)
+    safe = safe.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?]|$)/g, '$1<i>$2</i>');
+    return safe;
+  });
+
+  return converted.join('\n').trim();
+}
+
+/**
+ * Split long Telegram message safely along newline boundaries (limit 4096 chars).
+ */
+export function splitTelegramChunks(text = '', maxLen = 3900) {
+  const str = String(text || '');
+  if (str.length <= maxLen) return [str];
+  const chunks = [];
+  let remaining = str;
+  while (remaining.length > maxLen) {
+    let splitAt = remaining.lastIndexOf('\n', maxLen);
+    if (splitAt < maxLen * 0.4) splitAt = maxLen;
+    chunks.push(remaining.slice(0, splitAt).trim());
+    remaining = remaining.slice(splitAt).trim();
+  }
+  if (remaining) chunks.push(remaining);
+  return chunks;
+}
+
+/**
+ * Format timestamp in Vietnam timezone (Asia/Ho_Chi_Minh).
+ */
+export function formatVietnamDateTime(isoOrDate) {
+  if (!isoOrDate) return 'Chưa đặt giờ';
+  const d = new Date(isoOrDate);
+  if (Number.isNaN(d.getTime())) return String(isoOrDate);
+  return d.toLocaleString('vi-VN', {
+    timeZone: VN_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour12: false
+  });
+}
+
+function recordUpdateId(updateId) {
+  if (updateId === undefined || updateId === null) return false;
+  if (processedUpdates.has(updateId)) return true;
+  processedUpdates.set(updateId, Date.now());
+  if (processedUpdates.size > MAX_PROCESSED_CACHE) {
+    const oldestKey = processedUpdates.keys().next().value;
+    processedUpdates.delete(oldestKey);
+  }
+  return false;
+}
+
+function resolveQuoteCodeFromResponse(res = {}) {
+  const direct = res.quoteCode || res.quotation?.quoteCode || res.uiDirectives?.quoteCode || res.actionCard?.quoteCode;
+  if (direct) return String(direct).trim();
+  const reply = String(res.reply || '');
+  const match = reply.match(/\/api\/quotations\/(BG-[A-Za-z0-9_-]+)\/pdf/i)
+    || reply.match(/(?:Mã báo giá|Số):\s*\*?\*?(BG-[A-Za-z0-9_-]+)/i);
+  return match ? match[1] : null;
+}
+
+export class TelegramBotService {
+  static async _callApi(method, body, botToken, isMultipart = false) {
+    if (!botToken) {
+      return { ok: false, skipped: true, reason: 'MISSING_BOT_TOKEN' };
+    }
+    const headers = isMultipart ? undefined : { 'Content-Type': 'application/json' };
+    const payload = isMultipart ? body : JSON.stringify(body);
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/${method}`, {
+      method: 'POST',
+      headers,
+      body: payload,
+      signal: AbortSignal.timeout(12000)
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      throw new Error(data.description || `Telegram API error on ${method}`);
+    }
+    return data;
+  }
+
+  static async sendMessage({ chatId, textHtml, replyMarkup = undefined, botToken = undefined, disableWebPreview = true }) {
+    const cfg = resolveTelegramConfig({ botToken });
+    const targetChatId = String(chatId || cfg.ownerChatId || '').trim();
+    if (!cfg.botToken || !targetChatId) {
+      return { ok: false, skipped: true, reason: 'NOT_CONFIGURED' };
+    }
+
+    const chunks = splitTelegramChunks(textHtml);
+    let lastResult = null;
+    for (let i = 0; i < chunks.length; i += 1) {
+      const body = {
+        chat_id: targetChatId,
+        text: chunks[i],
+        parse_mode: 'HTML',
+        disable_web_page_preview: disableWebPreview
+      };
+      if (i === chunks.length - 1 && replyMarkup) {
+        body.reply_markup = replyMarkup;
+      }
+      try {
+        lastResult = await this._callApi('sendMessage', body, cfg.botToken);
+      } catch (htmlErr) {
+        // Safe fallback to plain text if strict HTML tags mismatch on unusual LLM text
+        if (/parse entities|can't parse/i.test(htmlErr.message)) {
+          const plainBody = {
+            chat_id: targetChatId,
+            text: chunks[i].replace(/<[^>]+>/g, ''),
+            disable_web_page_preview: disableWebPreview
+          };
+          if (i === chunks.length - 1 && replyMarkup) {
+            plainBody.reply_markup = replyMarkup;
+          }
+          lastResult = await this._callApi('sendMessage', plainBody, cfg.botToken);
+        } else {
+          throw htmlErr;
+        }
+      }
+    }
+    return lastResult;
+  }
+
+  static async sendDocument({ chatId, buffer, filename, caption = '', botToken = undefined }) {
+    const cfg = resolveTelegramConfig({ botToken });
+    const targetChatId = String(chatId || cfg.ownerChatId || '').trim();
+    if (!cfg.botToken || !targetChatId || !buffer) {
+      return { ok: false, skipped: true, reason: 'NOT_CONFIGURED' };
+    }
+    const form = new FormData();
+    form.append('chat_id', targetChatId);
+    form.append('document', new Blob([buffer], { type: 'application/pdf' }), filename || 'document.pdf');
+    if (caption) {
+      form.append('caption', caption.slice(0, 1000));
+      form.append('parse_mode', 'HTML');
+    }
+    return await this._callApi('sendDocument', form, cfg.botToken, true);
+  }
+
+  static async sendChatAction({ chatId, action = 'typing', botToken = undefined }) {
+    const cfg = resolveTelegramConfig({ botToken });
+    if (!cfg.botToken || !chatId) return;
+    await this._callApi('sendChatAction', { chat_id: String(chatId), action }, cfg.botToken).catch(() => {});
+  }
+
+  static async answerCallbackQuery({ callbackQueryId, text = '', showAlert = false, botToken = undefined }) {
+    const cfg = resolveTelegramConfig({ botToken });
+    if (!cfg.botToken || !callbackQueryId) return;
+    await this._callApi('answerCallbackQuery', {
+      callback_query_id: String(callbackQueryId),
+      text,
+      show_alert: showAlert
+    }, cfg.botToken).catch(() => {});
+  }
+
+  static async setWebhook({ url, secretToken = undefined, botToken = undefined }) {
+    const cfg = resolveTelegramConfig({ botToken, webhookSecret: secretToken });
+    if (!cfg.botToken || !url) {
+      throw new Error('Missing TELEGRAM_BOT_TOKEN or webhook URL');
+    }
+    return await this._callApi('setWebhook', {
+      url,
+      secret_token: cfg.webhookSecret,
+      allowed_updates: ['message', 'callback_query'],
+      drop_pending_updates: false
+    }, cfg.botToken);
+  }
+
+  static async getWebhookInfo({ botToken = undefined } = {}) {
+    const cfg = resolveTelegramConfig({ botToken });
+    if (!cfg.botToken) return { ok: false, reason: 'MISSING_BOT_TOKEN' };
+    const res = await fetch(`https://api.telegram.org/bot${cfg.botToken}/getWebhookInfo`, {
+      signal: AbortSignal.timeout(8000)
+    });
+    return await res.json();
+  }
+
+  /**
+   * Check whether Telegram message sender is verified Owner (Anh Trí).
+   */
+  static isVerifiedOwner(chatId, fromId, overrides = {}) {
+    const cfg = resolveTelegramConfig(overrides);
+    if (!cfg.ownerChatId) return false;
+    return String(chatId) === cfg.ownerChatId && String(fromId || chatId) === cfg.ownerChatId;
+  }
+
+  /**
+   * Process incoming Telegram update (message or callback_query).
+   */
+  static async handleIncomingUpdate(update = {}, deps = {}) {
+    if (!update || typeof update !== 'object') return { ignored: true, reason: 'EMPTY_UPDATE' };
+    if (recordUpdateId(update.update_id)) {
+      return { ignored: true, reason: 'DUPLICATE_UPDATE_ID' };
+    }
+
+    const sendMsg = deps.sendMessage || ((p) => this.sendMessage(p));
+    const sendDoc = deps.sendDocument || ((p) => this.sendDocument(p));
+    const answerCb = deps.answerCallbackQuery || ((p) => this.answerCallbackQuery(p));
+    const sendTyping = deps.sendChatAction || ((p) => this.sendChatAction(p));
+
+    // 1. Inline button callbacks on reminder notifications
+    if (update.callback_query) {
+      const cb = update.callback_query;
+      const chatId = cb.message?.chat?.id;
+      const fromId = cb.from?.id;
+      if (!this.isVerifiedOwner(chatId, fromId, deps.configOverrides)) {
+        await answerCb({ callbackQueryId: cb.id, text: 'Chỉ chủ tài khoản mới được thao tác.', showAlert: true });
+        return { handled: true, authorized: false, type: 'CALLBACK_REJECTED' };
+      }
+
+      const data = String(cb.data || '');
+      if (data.startsWith('cb:done:')) {
+        const taskId = data.slice('cb:done:'.length).trim();
+        await TaskEngine.updateTask(taskId, { status: 'COMPLETED' }, 'owner_tri', 'telegram_callback').catch(() => null);
+        await answerCb({ callbackQueryId: cb.id, text: '✅ Đã đánh dấu hoàn thành & đồng bộ Admin!' });
+        await sendMsg({
+          chatId,
+          textHtml: `✅ <b>Đã hoàn thành công việc</b> (Mã: <code>${escapeTelegramHtml(taskId)}</code>) — đã cập nhật lên Admin Web.`
+        });
+        return { handled: true, authorized: true, action: 'TASK_COMPLETED', taskId };
+      }
+
+      if (data.startsWith('cb:snooze15:')) {
+        const reminderId = data.slice('cb:snooze15:'.length).trim();
+        const nextIso = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        await ReminderEngine.rescheduleReminder({
+          reminderId,
+          newRemindAt: nextIso,
+          ownerId: 'owner_tri',
+          ipAddress: 'telegram_callback'
+        }).catch(() => null);
+        await answerCb({ callbackQueryId: cb.id, text: '⏰ Đã hoãn lịch nhắc thêm 15 phút!' });
+        await sendMsg({
+          chatId,
+          textHtml: `⏰ <b>Đã dời lịch nhắc thêm 15 phút</b> -> sẽ báo lại lúc <code>${escapeTelegramHtml(formatVietnamDateTime(nextIso))}</code>.`
+        });
+        return { handled: true, authorized: true, action: 'REMINDER_SNOOZED_15M', reminderId };
+      }
+
+      await answerCb({ callbackQueryId: cb.id, text: 'Đã ghi nhận.' });
+      return { handled: true, authorized: true, action: 'CALLBACK_NOOP' };
+    }
+
+    // 2. Incoming text message
+    const msg = update.message;
+    if (!msg || !msg.chat || typeof msg.text !== 'string') {
+      return { ignored: true, reason: 'UNSUPPORTED_MESSAGE_TYPE' };
+    }
+
+    const chatId = msg.chat.id;
+    const fromId = msg.from?.id || chatId;
+    const text = msg.text.trim();
+    if (!text) return { ignored: true, reason: 'EMPTY_TEXT' };
+
+    const isOwner = this.isVerifiedOwner(chatId, fromId, deps.configOverrides);
+
+    // Non-owner guard: never allow slash commands or private owner data
+    if (!isOwner) {
+      if (text.startsWith('/')) {
+        await sendMsg({
+          chatId,
+          textHtml:
+            '🤖 Xin chào! Đây là trợ lý riêng của <b>Anh Quang Nhựt Trí</b>.\n' +
+            'Nếu anh/chị cần tư vấn mua máy đếm tiền, thiết bị ngân hàng hoặc giải pháp <b>TRÍ AI</b>, vui lòng truy cập ' +
+            '<a href="https://quangnhuttri.com">quangnhuttri.com</a> hoặc gọi Hotline/Zalo <b>0982 441 446</b> ạ.'
+        });
+        return { handled: true, authorized: false, action: 'PUBLIC_COMMAND_BLOCKED' };
+      }
+
+      await sendTyping({ chatId, action: 'typing' });
+      const brain = deps.centralBrain || await getCentralBrainLazy();
+      const publicRes = await brain.processChat({
+        message: text,
+        conversationId: `tg_public_${chatId}`,
+        userContext: { isOwner: false, role: 'CUSTOMER', userId: `tg_cust_${fromId}`, orgId: 'org_default' },
+        channel: 'TELEGRAM'
+      });
+      await sendMsg({
+        chatId,
+        textHtml: formatMarkdownToTelegramHtml(publicRes?.reply || 'Dạ anh/chị cần tư vấn mẫu máy nào ạ?')
+      });
+      return { handled: true, authorized: false, action: 'PUBLIC_CUSTOMER_CHAT' };
+    }
+
+    // Verified Owner (Anh Trí) flow
+    await sendTyping({ chatId, action: 'typing' });
+    const result = await this._handleOwnerText({ text, chatId, sendMsg, sendDoc, deps });
+    return { handled: true, authorized: true, ...result };
+  }
+
+  static async _handleOwnerText({ text, chatId, sendMsg, sendDoc, deps }) {
+    const lower = text.toLowerCase();
+
+    if (lower === '/start' || lower === '/help') {
+      await sendMsg({
+        chatId,
+        textHtml:
+          '🧠 <b>TRÍ AI – ĐIỀU KHIỂN 2 CHIỀU CHO ANH TRÍ</b>\n\n' +
+          'Anh có thể gõ lệnh nhanh hoặc nhắn tiếng Việt tự nhiên như trên Web:\n' +
+          '• <b>/lich</b> — Xem lịch hẹn & việc cần làm (đồng bộ Admin)\n' +
+          '• <b>/nhac 15 phút nữa gọi anh Nam</b> — Tạo lịch nhắc (lưu Admin & tới giờ tự ting-ting về Telegram)\n' +
+          '• <b>/xong 1</b> — Đánh dấu xong việc số 1 trong danh sách\n' +
+          '• <b>/baocao</b> — Báo cáo khách Lead, Báo giá & Tồn kho hôm nay\n' +
+          '• <b>/baogia Silicon MC-2300</b> — Lập báo giá & gửi thẳng file <b>.pdf</b> về đây\n' +
+          '• Hoặc hỏi thẳng mọi thứ: <i>"giá vốn mã X"</i>, <i>"lãi ròng"</i>, <i>"soạn tin nhắn chốt khách..."</i>'
+      });
+      return { action: 'HELP_SHOWN' };
+    }
+
+    if (lower === '/lich' || lower.startsWith('/lich ')) {
+      const tasks = await TaskEngine.getTasks({ ownerId: 'owner_tri', limit: 12 });
+      const activeTasks = (tasks || []).filter((t) => ['PENDING', 'IN_PROGRESS', 'WAITING', 'OVERDUE'].includes(t.status));
+      if (!activeTasks.length) {
+        await sendMsg({
+          chatId,
+          textHtml: '📋 <b>Lịch & Việc cần làm trên Admin hiện đang trống ạ.</b>\nAnh có thể nhắn: <code>/nhac 9h sáng mai gọi khách A</code>'
+        });
+        return { action: 'AGENDA_EMPTY' };
+      }
+
+      const lines = activeTasks.map((t, i) => (
+        `${i + 1}. <b>${escapeTelegramHtml(t.title)}</b>\n` +
+        `   ⏰ <code>${escapeTelegramHtml(formatVietnamDateTime(t.due_at))}</code> · Trạng thái: <code>${escapeTelegramHtml(t.status)}</code>`
+      ));
+      await sendMsg({
+        chatId,
+        textHtml: `📋 <b>LỊCH HẸN & TO-DO LIST ADMIN (${activeTasks.length} mục):</b>\n\n${lines.join('\n\n')}\n\n💡 Gõ <code>/xong 1</code> để hoàn thành mục số 1.`
+      });
+      return { action: 'AGENDA_LISTED', count: activeTasks.length };
+    }
+
+    if (lower.startsWith('/xong')) {
+      const arg = text.replace(/^\/xong\s*/i, '').trim();
+      const tasks = await TaskEngine.getTasks({ ownerId: 'owner_tri', limit: 20 });
+      const activeTasks = (tasks || []).filter((t) => ['PENDING', 'IN_PROGRESS', 'WAITING', 'OVERDUE'].includes(t.status));
+      let target = null;
+      if (/^\d+$/.test(arg)) {
+        target = activeTasks[parseInt(arg, 10) - 1] || null;
+      } else if (arg) {
+        target = activeTasks.find((t) => t.task_id === arg || String(t.title).toLowerCase().includes(arg.toLowerCase()));
+      }
+
+      if (!target) {
+        await sendMsg({
+          chatId,
+          textHtml: '⚠️ Không tìm thấy việc cần chốt. Anh gõ <code>/lich</code> để xem số thứ tự rồi bấm <code>/xong 1</code> nhé.'
+        });
+        return { action: 'COMPLETE_NOT_FOUND' };
+      }
+
+      await TaskEngine.updateTask(target.task_id, { status: 'COMPLETED' }, 'owner_tri', 'telegram_cmd');
+      await sendMsg({
+        chatId,
+        textHtml: `✅ Đã hoàn thành: <b>${escapeTelegramHtml(target.title)}</b> (đã cập nhật Admin).`
+      });
+      return { action: 'TASK_COMPLETED_CMD', taskId: target.task_id };
+    }
+
+    if (lower === '/baocao' || lower.startsWith('/baocao ')) {
+      const reportHtml = await this.buildOwnerDailyReportHtml();
+      await sendMsg({ chatId, textHtml: reportHtml });
+      return { action: 'REPORT_SENT' };
+    }
+
+    // Normalize /nhac and /baogia into natural Vietnamese for the Central Brain
+    let brainMessage = text;
+    if (lower.startsWith('/nhac ')) {
+      const body = text.slice('/nhac '.length).trim();
+      brainMessage = /nhắc|nhac|hẹn|hen/i.test(body) ? body : `nhắc anh ${body}`;
+    } else if (lower.startsWith('/baogia ')) {
+      const body = text.slice('/baogia '.length).trim();
+      brainMessage = `tạo báo giá ${body}`;
+    } else if (lower === '/nhac') {
+      await sendMsg({ chatId, textHtml: 'Anh nhắn kèm nội dung & giờ, ví dụ: <code>/nhac 10 phút nữa gọi anh Hùng</code> hoặc <code>/nhac 9h sáng mai họp kiểm tra máy</code>' });
+      return { action: 'NHAC_USAGE' };
+    } else if (lower === '/baogia') {
+      await sendMsg({ chatId, textHtml: 'Anh nhắn kèm tên máy hoặc mã SKU, ví dụ: <code>/baogia 2 máy Silicon MC-2300</code>' });
+      return { action: 'BAOGIA_USAGE' };
+    }
+
+    const brain = deps.centralBrain || await getCentralBrainLazy();
+    const res = await brain.processChat({
+      message: brainMessage,
+      conversationId: `tg_owner_${chatId}`,
+      userContext: {
+        isOwner: true,
+        role: 'OWNER',
+        userId: 'owner_tri',
+        orgId: 'org_default'
+      },
+      channel: 'TELEGRAM'
+    });
+
+    const formattedReply = formatMarkdownToTelegramHtml(res?.reply || 'Dạ em đã xử lý xong cho anh ạ.');
+    await sendMsg({ chatId, textHtml: formattedReply });
+
+    const quoteCode = resolveQuoteCodeFromResponse(res);
+    let pdfSent = false;
+    if (quoteCode) {
+      try {
+        const pdfBuffer = await QuotationService.renderPdfBuffer(quoteCode);
+        if (pdfBuffer) {
+          await sendDoc({
+            chatId,
+            buffer: pdfBuffer,
+            filename: `${quoteCode}.pdf`,
+            caption: `📄 File PDF Báo giá chính thức <b>${escapeTelegramHtml(quoteCode)}</b>`
+          });
+          pdfSent = true;
+        }
+      } catch (pdfErr) {
+        console.warn('[TELEGRAM PDF ATTACH ERROR]', pdfErr.message);
+      }
+    }
+
+    return {
+      action: res?.stage || 'BRAIN_REPLY_SENT',
+      quoteCode: quoteCode || null,
+      pdfSent
+    };
+  }
+
+  /**
+   * Build live daily business & CRM report in Telegram HTML (no simulated numbers).
+   */
+  static async buildOwnerDailyReportHtml() {
+    const vnToday = new Intl.DateTimeFormat('en-CA', { timeZone: VN_TZ }).format(new Date());
+    const [totalLeads, todayLeads, todayQuotes, lowStock, activeTasks, financialSnapshot] = await Promise.all([
+      db.get('SELECT COUNT(*) as c FROM leads').catch(() => ({ c: 0 })),
+      db.get("SELECT COUNT(*) as c FROM leads WHERE created_time LIKE ? OR updated_at LIKE ?", [`${vnToday}%`, `${vnToday}%`]).catch(() => ({ c: 0 })),
+      db.get('SELECT COUNT(*) as c, COALESCE(SUM(final_amount), 0) as sum_vnd FROM quotations WHERE created_at >= ?', [`${vnToday}T00:00:00`]).catch(() => ({ c: 0, sum_vnd: 0 })),
+      db.get('SELECT COUNT(*) as c FROM products WHERE stock_qty IS NOT NULL AND stock_qty <= 3').catch(() => ({ c: 0 })),
+      db.get("SELECT COUNT(*) as c FROM owner_tasks WHERE owner_id = 'owner_tri' AND status IN ('PENDING', 'IN_PROGRESS', 'WAITING')").catch(() => ({ c: 0 })),
+      G17G29FinancialCausalEngine.getExecutiveInsights({ orgId: 'org_default' }).catch(() => null)
+    ]);
+
+    const recentLeads = await db.all('SELECT customer_name, phone, product_name, lead_status FROM leads ORDER BY id DESC LIMIT 3').catch(() => []);
+    const recentQuotes = await db.all('SELECT quote_code, customer_name, final_amount FROM quotations ORDER BY id DESC LIMIT 3').catch(() => []);
+
+    const leadLines = recentLeads.length
+      ? recentLeads.map((l) => `• <b>${escapeTelegramHtml(l.customer_name || 'Khách')}</b> (<code>${escapeTelegramHtml(l.phone || 'N/A')}</code>) — ${escapeTelegramHtml(l.product_name || 'Tư vấn')}`).join('\n')
+      : '• <i>Chưa có Lead mới</i>';
+
+    const quoteLines = recentQuotes.length
+      ? recentQuotes.map((q) => `• <code>${escapeTelegramHtml(q.quote_code)}</code> — ${escapeTelegramHtml(q.customer_name || 'Khách')}: <b>${Number(q.final_amount || 0).toLocaleString('vi-VN')} đ</b>`).join('\n')
+      : '• <i>Chưa có báo giá nào</i>';
+
+    const finSum = financialSnapshot?.financialSummary;
+    const avgMarginText = finSum
+      ? `${finSum.estimatedAvgMarginPercent}% (${finSum.costConfiguredCount}/${finSum.productsCount} SKU đã nhập giá vốn)`
+      : 'Chưa đủ dữ liệu giá vốn';
+
+    return (
+      `📊 <b>BÁO CÁO NHANH QUANG NHỰT TRÍ (${escapeTelegramHtml(vnToday)})</b>\n\n` +
+      `👥 <b>Khách Lead:</b> Hôm nay <b>${todayLeads?.c || 0}</b> · Tổng hệ thống <b>${totalLeads?.c || 0}</b>\n` +
+      `📄 <b>Báo giá hôm nay:</b> <b>${todayQuotes?.c || 0}</b> phiếu · Tổng <b>${Number(todayQuotes?.sum_vnd || 0).toLocaleString('vi-VN')} VNĐ</b>\n` +
+      `💰 <b>Biên lợi nhuận TB (G29):</b> ${escapeTelegramHtml(avgMarginText)}\n` +
+      `📦 <b>Mã tồn kho thấp (≤ 3):</b> <b>${lowStock?.c || 0}</b> sản phẩm\n` +
+      `📋 <b>Việc Admin đang chờ:</b> <b>${activeTasks?.c || 0}</b> việc\n\n` +
+      `<b>3 Lead gần nhất:</b>\n${leadLines}\n\n` +
+      `<b>3 Báo giá gần nhất:</b>\n${quoteLines}`
+    );
+  }
+}
+
+export default TelegramBotService;

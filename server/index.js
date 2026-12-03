@@ -17,7 +17,7 @@ import secretaryRoutes from './routes/secretaryRoutes.js';
 import evolutionRoutes from './routes/evolutionRoutes.js';
 import autonomyRoutes from './routes/autonomyRoutes.js';
 import omnichannelRoutes from './routes/omnichannelRoutes.js';
-import { ReminderScheduler } from './services/secretary/reminderScheduler.js';
+import telegramRoutes from './routes/telegramRoutes.js';
 import { SmartSchedulerDaemon } from './services/assistant/smartSchedulerDaemon.js';
 const SalesEngine = SalesEngineAdapter;
 import { testGeminiConnection, analyzeProductFromWebpage } from './geminiService.js';
@@ -132,6 +132,9 @@ app.use('/api/autonomy', autonomyRoutes);
 
 // Mount TRÍ AI Omnichannel (Zalo OA, Hotline SIP/Callback, Conversion Funnel)
 app.use('/api/omnichannel', omnichannelRoutes);
+
+// Mount TRÍ AI 2-Way Telegram Bot Webhook & Admin Status
+app.use('/api/telegram', telegramRoutes);
 
 // -----------------------------------------------------------------------------
 // 1. HEALTH & SYSTEM STATUS
@@ -1407,7 +1410,6 @@ if (fs.existsSync(distPath)) {
 async function start() {
   try {
     await initDatabase();
-    ReminderScheduler.start();
     SmartSchedulerDaemon.start();
     app.listen(PORT, () => {
       console.log(`

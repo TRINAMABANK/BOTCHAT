@@ -153,15 +153,23 @@ export async function runPersonalAssistantMigration(db) {
     }
 
     // Đảm bảo cấu hình mặc định cho owner_tri
-    const existingPref = await db.get('SELECT pref_id FROM notification_preferences WHERE user_id = ?', ['owner_tri']);
+    const hasTgEnv = Boolean(process.env.TELEGRAM_BOT_TOKEN && (process.env.TELEGRAM_OWNER_CHAT_ID || process.env.TELEGRAM_CHAT_ID));
+    const ownerTgChatId = process.env.TELEGRAM_OWNER_CHAT_ID || process.env.TELEGRAM_CHAT_ID || null;
+    const existingPref = await db.get('SELECT pref_id, enable_telegram, telegram_chat_id FROM notification_preferences WHERE user_id = ?', ['owner_tri']);
     if (!existingPref) {
       const nowIso = new Date().toISOString();
       await db.run(`
         INSERT INTO notification_preferences (
-          pref_id, user_id, tenant_id, enable_in_app, enable_push, enable_email, enable_telegram,
+          pref_id, user_id, tenant_id, enable_in_app, enable_push, enable_email, enable_telegram, telegram_chat_id,
           quiet_hours_start, quiet_hours_end, created_at, updated_at
-        ) VALUES (?, ?, ?, 1, 1, 0, 0, '22:00', '07:00', ?, ?)
-      `, [`pref_owner_tri`, 'owner_tri', 'default', nowIso, nowIso]);
+        ) VALUES (?, ?, ?, 1, 1, 0, ?, ?, '22:00', '07:00', ?, ?)
+      `, [`pref_owner_tri`, 'owner_tri', 'default', hasTgEnv ? 1 : 0, ownerTgChatId, nowIso, nowIso]);
+    } else if (hasTgEnv && !existingPref.enable_telegram && !existingPref.telegram_chat_id) {
+      // Auto-upgrade legacy default row that was created before Telegram Bot env was connected
+      await db.run(
+        `UPDATE notification_preferences SET enable_telegram = 1, telegram_chat_id = ?, updated_at = ? WHERE user_id = ?`,
+        [ownerTgChatId, new Date().toISOString(), 'owner_tri']
+      );
     }
   } catch (err) {
     console.warn('[MIGRATION] Table alteration or default pref warning:', err.message);

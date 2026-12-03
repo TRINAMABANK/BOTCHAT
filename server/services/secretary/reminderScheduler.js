@@ -10,91 +10,23 @@
  * - Tự động tạo bản ghi trong `owner_notifications`.
  */
 
-import { ReminderEngine } from './reminderEngine.js';
-import { NotificationEngine } from './notificationEngine.js';
-import { AuditLogService } from './auditLogService.js';
-
-let schedulerInterval = null;
-let isProcessing = false;
+import { SmartSchedulerDaemon } from '../assistant/smartSchedulerDaemon.js';
 
 export class ReminderScheduler {
   /**
-   * Khởi động scheduler
+   * Deprecated duplicate poller: delegates cleanly to unified SmartSchedulerDaemon
+   * so Web Admin + Telegram alerts never race on `owner_reminders`.
    */
   static start(intervalMs = 15000) {
-    if (schedulerInterval) {
-      console.log('[REMINDER SCHEDULER] Already running.');
-      return;
-    }
-
-    console.log(`[REMINDER SCHEDULER] Starting background scheduler (interval: ${intervalMs}ms)...`);
-    schedulerInterval = setInterval(async () => {
-      await this.checkAndFireReminders();
-    }, intervalMs);
-
-    // Kích hoạt ngay lần đầu tiên
-    this.checkAndFireReminders().catch(err => {
-      console.error('[REMINDER SCHEDULER ERROR] Initial check error:', err.message);
-    });
+    return SmartSchedulerDaemon.start(intervalMs);
   }
 
-  /**
-   * Dừng scheduler (khi test hoặc restart)
-   */
   static stop() {
-    if (schedulerInterval) {
-      clearInterval(schedulerInterval);
-      schedulerInterval = null;
-      console.log('[REMINDER SCHEDULER] Stopped.');
-    }
+    return SmartSchedulerDaemon.stop();
   }
 
-  /**
-   * Quét và phát thông báo các lịch nhắc đến hạn
-   */
   static async checkAndFireReminders() {
-    if (isProcessing) return;
-    isProcessing = true;
-
-    try {
-      const nowIso = new Date().toISOString();
-      const dueReminders = await ReminderEngine.getPendingReminders(nowIso);
-
-      if (dueReminders && dueReminders.length > 0) {
-        console.log(`[REMINDER SCHEDULER] Found ${dueReminders.length} due reminders to fire.`);
-
-        for (const rem of dueReminders) {
-          try {
-            // 1. Chuyển status = 'FIRED' trước để chống phát trùng (Idempotent)
-            await ReminderEngine.markReminderFired(rem.reminder_id);
-
-            // 2. Tạo thông báo trong owner_notifications
-            const taskTitle = rem.task_title || 'Công việc đến hạn';
-            const notifTitle = `⏰ Nhắc việc: ${taskTitle}`;
-            const notifContent = rem.task_description || `Đã đến giờ thực hiện công việc "${taskTitle}". Hạn hoàn thành: ${rem.task_due_at ? new Date(rem.task_due_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : 'Hôm nay'}.`;
-
-            await NotificationEngine.createNotification({
-              ownerId: rem.owner_id || 'owner_tri',
-              taskId: rem.task_id,
-              reminderId: rem.reminder_id,
-              title: notifTitle,
-              content: notifContent,
-              remindAt: rem.remind_at,
-              dueAt: rem.new_due_at || rem.remind_at,
-              priority: rem.task_priority || 'NORMAL'
-            });
-
-            console.log(`[REMINDER SCHEDULER] Fired notification for task: "${taskTitle}" (ID: ${rem.task_id})`);
-          } catch (itemErr) {
-            console.error(`[REMINDER SCHEDULER ERROR] Failed to fire reminder ${rem.reminder_id}:`, itemErr.message);
-          }
-        }
-      }
-    } catch (err) {
-      console.error('[REMINDER SCHEDULER ERROR] Scanning error:', err.message);
-    } finally {
-      isProcessing = false;
-    }
+    return await SmartSchedulerDaemon.runCycle();
   }
 }
 

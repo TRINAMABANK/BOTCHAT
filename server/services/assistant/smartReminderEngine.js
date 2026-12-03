@@ -14,6 +14,7 @@ import { ReminderEngine } from '../secretary/reminderEngine.js';
 import { MultiChannelNotificationEngine } from './multiChannelNotificationEngine.js';
 import { db } from '../../db.js';
 import crypto from 'crypto';
+import { formatVietnamDateTime } from '../telegram/telegramBotService.js';
 
 export class SmartReminderEngine {
   /**
@@ -150,7 +151,9 @@ export class SmartReminderEngine {
       `SELECT r.*, t.title as task_title, t.due_at as task_due_at, t.priority as task_priority
        FROM owner_reminders r
        LEFT JOIN owner_tasks t ON r.task_id = t.task_id
-       WHERE r.status = 'PENDING' AND r.remind_at <= ?
+       WHERE r.status = 'PENDING'
+         AND r.remind_at <= ?
+         AND (t.status IS NULL OR t.status IN ('PENDING', 'IN_PROGRESS', 'WAITING', 'OVERDUE'))
        ORDER BY r.remind_at ASC`,
       [beforeIso]
     );
@@ -181,14 +184,24 @@ export class SmartReminderEngine {
     // 1. Chuyển trạng thái sang FIRED (Idempotent)
     await ReminderEngine.markReminderFired(reminder.reminderId, nowIso);
 
-    // 2. Gửi thông báo đa kênh
-    const title = reminder.taskTitle ? `[Nhắc việc] ${reminder.taskTitle}` : `[Nhắc việc] Lịch hẹn đến giờ`;
-    const content = `Anh Trí ơi, đã đến giờ thực hiện: ${reminder.taskTitle || 'công việc của anh'}.`;
+    // 2. Gửi thông báo đa kênh (luôn gửi Web Admin + Telegram cho mọi lịch hẹn chủ động đặt giờ)
+    const taskTitle = reminder.taskTitle || 'Lịch hẹn đến giờ';
+    const timeStr = formatVietnamDateTime(reminder.taskDueAt || reminder.remindAt || nowIso);
+    const title = `⏰ [Nhắc hẹn] ${taskTitle}`;
+    const content = `Anh Trí ơi, đã đến giờ: ${taskTitle}\n🕒 Thời gian hẹn: ${timeStr}`;
 
-    const channels = ['IN_APP', 'PUSH'];
-    if (reminder.taskPriority === 'URGENT' || reminder.taskPriority === 'HIGH') {
-      channels.push('TELEGRAM');
-    }
+    const channels = ['IN_APP', 'PUSH', 'TELEGRAM'];
+    const telegramReplyMarkup = {
+      inline_keyboard: [
+        [
+          ...(reminder.taskId ? [{ text: '✅ Đã xong', callback_data: `cb:done:${reminder.taskId}` }] : []),
+          { text: '⏰ Hoãn 15 phút', callback_data: `cb:snooze15:${reminder.reminderId}` }
+        ],
+        [
+          { text: '🌐 Mở Admin Web', url: 'https://quangnhuttri.com' }
+        ]
+      ]
+    };
 
     await MultiChannelNotificationEngine.sendNotification({
       userId: reminder.ownerId || 'owner_tri',
@@ -197,7 +210,9 @@ export class SmartReminderEngine {
       title,
       content,
       priority: reminder.taskPriority || 'NORMAL',
-      channels
+      channels,
+      bypassQuietHours: true,
+      telegramReplyMarkup
     });
 
     return { reminderId: reminder.reminderId, firedAt: nowIso };

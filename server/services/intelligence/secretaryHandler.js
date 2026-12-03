@@ -15,6 +15,9 @@ import { db } from '../../db.js';
 import ResponseEngine from './responseEngine.js';
 import MemoryEngine from './memoryEngine.js';
 import HumanMemoryEngine from './humanMemoryEngine.js';
+import { TaskEngine } from '../secretary/taskEngine.js';
+import { ReminderEngine } from '../secretary/reminderEngine.js';
+import { SecretaryAgent } from '../secretary/secretaryAgent.js';
 
 export class SecretaryHandler {
   /**
@@ -64,21 +67,29 @@ export class SecretaryHandler {
       }
     });
 
+    const ownerId = userContext.userId || 'owner_tri';
+    const timeParsed = SecretaryAgent.parseDateTimeSpec(`${message} ${timeSpec}`);
     try {
-      const nowIso = new Date().toISOString();
-      await db.run(`
-        INSERT INTO owner_tasks (id, user_id, title, time_spec, priority, status, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'NORMAL', 'PENDING', ?, ?)
-      `, [`task_${Date.now()}`, userContext.userId || 'owner_tri', cleanTask, timeSpec, nowIso, nowIso]);
+      const task = await TaskEngine.createTask({
+        ownerId,
+        title: cleanTask || 'Nhiệm vụ từ khung chat',
+        dueAt: timeParsed.isoString,
+        priority: 'NORMAL'
+      });
+      await ReminderEngine.createReminder({
+        taskId: task.task_id,
+        ownerId,
+        remindAt: timeParsed.isoString
+      });
     } catch (err) {
       // Non-blocking persistence
     }
 
     const reply = `Dạ thưa Anh Trí, em đã ghi nhận nhiệm vụ vào danh sách việc cần xử lý của anh rồi ạ:\n\n` +
       `📌 **Nội dung:** ${cleanTask}\n` +
-      `⏰ **Thời gian:** ${timeSpec}\n` +
-      `💼 **Trạng thái:** Đã lưu vào To-do List cá nhân của anh.\n\n` +
-      `Anh có cần em đặt thông báo ưu tiên hay hỗ trợ thêm gì cho công việc này không ạ?`;
+      `⏰ **Thời gian nhắc:** ${timeParsed.formattedTime} ${timeParsed.rawDateStr || `ngày ${timeParsed.formattedDate}`}\n` +
+      `💼 **Trạng thái:** Đã lưu Admin To-do List & hẹn nhắc tự động về Telegram.\n\n` +
+      `Anh có cần em hỗ trợ thêm gì cho công việc này không ạ?`;
 
     return ResponseEngine.formatResponse({
       replyText: reply,

@@ -12,6 +12,9 @@
 import { ResponseEngine } from './responseEngine.js';
 import MemoryEngine from './memoryEngine.js';
 import { NaturalHumanConversationEngine } from './naturalHumanConversationEngine.js';
+import { TaskEngine } from '../secretary/taskEngine.js';
+import { ReminderEngine } from '../secretary/reminderEngine.js';
+import { SecretaryAgent } from '../secretary/secretaryAgent.js';
 
 export class AppointmentHandler {
   /**
@@ -51,6 +54,26 @@ export class AppointmentHandler {
             phone: effectivePhone,
             updatedAt: new Date().toISOString()
           })
+        });
+      }
+
+      // Sync explicit customer appointments (when date/time & phone are known) into Admin To-do + Telegram Reminder
+      const parsedApptTime = SecretaryAgent.parseDateTimeSpec(`${message} ${timeSpec || ''}`);
+      if (effectivePhone && (parsedApptTime.hasExplicitTime || parsedApptTime.hasExplicitDate)) {
+        const taskTitle = `Hẹn khách ${effectivePhone}: ${cleanActivity}`.slice(0, 120);
+        const createdTask = await TaskEngine.createTask({
+          ownerId: 'owner_tri',
+          title: taskTitle,
+          description: `Lịch hẹn khách hàng từ chat (${message.slice(0, 180)})`,
+          dueAt: parsedApptTime.isoString,
+          priority: 'HIGH',
+          ipAddress: 'chat_appointment'
+        });
+        await ReminderEngine.createReminder({
+          taskId: createdTask.task_id,
+          ownerId: 'owner_tri',
+          remindAt: parsedApptTime.isoString,
+          ipAddress: 'chat_appointment'
         });
       }
     } catch (_) {}
