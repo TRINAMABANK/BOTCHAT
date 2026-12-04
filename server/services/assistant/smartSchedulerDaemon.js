@@ -16,6 +16,8 @@ import { FollowUpEngine } from './followUpEngine.js';
 import { DailyBriefingEngine } from './dailyBriefingEngine.js';
 import { MultiChannelNotificationEngine } from './multiChannelNotificationEngine.js';
 import { G14BioCognitiveEngine } from '../intelligence/g14BioCognitiveEngine.js';
+import { DailyBrainDigestService } from '../intelligence/dailyBrainDigestService.js';
+import { TelegramBotService } from '../telegram/telegramBotService.js';
 import { db } from '../../db.js';
 
 let daemonInterval = null;
@@ -141,13 +143,22 @@ export class SmartSchedulerDaemon {
   }
 
   /**
-   * 4. Kiểm tra giờ phát Bản tin sáng (08:00) và Tối (17:30)
+   * 4. Kiểm tra giờ phát Bản tin sáng (08:00), Giấc ngủ G14 (02:00) và Tối (17:30) theo giờ Việt Nam
    */
   static async _checkDailyBriefings() {
-    const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
-    const hour = now.getHours();
-    const minute = now.getMinutes();
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).formatToParts(new Date());
+    const getPart = (t) => parts.find((p) => p.type === t)?.value || '00';
+    const todayStr = `${getPart('year')}-${getPart('month')}-${getPart('day')}`;
+    const hour = Number(getPart('hour'));
+    const minute = Number(getPart('minute'));
 
     // 02:00 AM Nightly G14 Biological Sleep Consolidation & Synaptic Pruning
     if (hour === 2 && minute < 15 && lastSleepCycleDate !== todayStr) {
@@ -165,10 +176,10 @@ export class SmartSchedulerDaemon {
       }
     }
 
-    // 08:00 AM Morning Briefing
+    // 08:00 AM Morning Briefing + Difficult-Cases Telegram Self-Review Digest
     if (hour === 8 && minute < 15 && lastMorningBriefingDate !== todayStr) {
       lastMorningBriefingDate = todayStr;
-      console.log(`[SMART SCHEDULER DAEMON] Triggering morning briefing for ${todayStr}...`);
+      console.log(`[SMART SCHEDULER DAEMON] Triggering morning briefing & difficult-cases digest for ${todayStr}...`);
       const briefing = await DailyBriefingEngine.generateMorningBriefing('owner_tri');
       await MultiChannelNotificationEngine.sendNotification({
         userId: 'owner_tri',
@@ -177,6 +188,11 @@ export class SmartSchedulerDaemon {
         priority: 'NORMAL',
         channels: ['IN_APP', 'PUSH']
       });
+
+      const digestHtml = await DailyBrainDigestService.buildDifficultCasesTelegramHtml({ orgId: 'org_default', limit: 5 }).catch(() => null);
+      if (digestHtml) {
+        await TelegramBotService.sendMessage({ textHtml: digestHtml }).catch(() => {});
+      }
     }
 
     // 17:30 PM Evening Recap

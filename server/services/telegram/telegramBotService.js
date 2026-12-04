@@ -16,6 +16,8 @@ import { ReminderEngine } from '../secretary/reminderEngine.js';
 import { SecretaryAgent } from '../secretary/secretaryAgent.js';
 import { QuotationService } from '../quotationService.js';
 import { G17G29FinancialCausalEngine } from '../intelligence/g17G29FinancialCausalEngine.js';
+import { G15SensoryEngine } from '../multimodal/g15SensoryEngine.js';
+import { DailyBrainDigestService } from '../intelligence/dailyBrainDigestService.js';
 
 const processedUpdates = new Map(); // update_id -> timestamp (dedupe retries)
 const MAX_PROCESSED_CACHE = 500;
@@ -294,6 +296,7 @@ export class TelegramBotService {
     const sendDoc = deps.sendDocument || ((p) => this.sendDocument(p));
     const answerCb = deps.answerCallbackQuery || ((p) => this.answerCallbackQuery(p));
     const sendTyping = deps.sendChatAction || ((p) => this.sendChatAction(p));
+    const downloadFile = deps.downloadFile || ((fid, maxB) => this.downloadTelegramFile(fid, maxB));
 
     // 1. Inline button callbacks on reminder notifications
     if (update.callback_query) {
@@ -338,22 +341,25 @@ export class TelegramBotService {
       return { handled: true, authorized: true, action: 'CALLBACK_NOOP' };
     }
 
-    // 2. Incoming text message
+    // 2. Incoming message (text, voice/audio, photo, or document)
     const msg = update.message;
-    if (!msg || !msg.chat || typeof msg.text !== 'string') {
+    if (!msg || !msg.chat) {
       return { ignored: true, reason: 'UNSUPPORTED_MESSAGE_TYPE' };
     }
 
     const chatId = msg.chat.id;
     const fromId = msg.from?.id || chatId;
-    const text = msg.text.trim();
-    if (!text) return { ignored: true, reason: 'EMPTY_TEXT' };
-
     const isOwner = this.isVerifiedOwner(chatId, fromId, deps.configOverrides);
+    const hasMedia = Boolean(msg.voice || msg.audio || (Array.isArray(msg.photo) && msg.photo.length) || msg.document);
+    const text = typeof msg.text === 'string' ? msg.text.trim() : '';
 
-    // Non-owner guard: never allow slash commands or private owner data
+    if (!text && !hasMedia) {
+      return { ignored: true, reason: 'EMPTY_MESSAGE' };
+    }
+
+    // Non-owner guard: never allow slash commands, owner media tools, or private owner data
     if (!isOwner) {
-      if (text.startsWith('/')) {
+      if (!text || text.startsWith('/')) {
         await sendMsg({
           chatId,
           textHtml:
@@ -379,29 +385,237 @@ export class TelegramBotService {
       return { handled: true, authorized: false, action: 'PUBLIC_CUSTOMER_CHAT' };
     }
 
-    // Verified Owner (Anh Trí) flow
+    // Verified Owner (Anh Trí) multimodal & 2-way flow
     await sendTyping({ chatId, action: 'typing' });
-    const result = await this._handleOwnerText({ text, chatId, sendMsg, sendDoc, deps });
+    const replyTextContext = String(msg.reply_to_message?.text || '');
+    const isReplyToDigest = /BÁO CÁO CA KHÓ|CA KHÓ CẦN SẾP DẠY/i.test(replyTextContext);
+
+    if (msg.voice || msg.audio) {
+      const result = await this._handleOwnerVoice({ msg, chatId, isReplyToDigest, sendMsg, sendDoc, downloadFile, deps });
+      return { handled: true, authorized: true, ...result };
+    }
+
+    if ((Array.isArray(msg.photo) && msg.photo.length) || msg.document) {
+      const result = await this._handleOwnerMediaAttachment({ msg, chatId, sendMsg, sendDoc, downloadFile, deps });
+      return { handled: true, authorized: true, ...result };
+    }
+
+    const result = await this._handleOwnerText({ text, chatId, isReplyToDigest, sendMsg, sendDoc, deps });
     return { handled: true, authorized: true, ...result };
   }
 
-  static async _handleOwnerText({ text, chatId, sendMsg, sendDoc, deps }) {
+  static async downloadTelegramFile(fileId, maxBytes = 10 * 1024 * 1024, botToken = undefined) {
+    const cfg = resolveTelegramConfig({ botToken });
+    if (!cfg.botToken || !fileId) throw new Error('Thiếu Bot Token hoặc File ID.');
+    const metaRes = await fetch(`https://api.telegram.org/bot${cfg.botToken}/getFile?file_id=${encodeURIComponent(fileId)}`, {
+      signal: AbortSignal.timeout(10000)
+    });
+    const meta = await metaRes.json();
+    if (!meta?.ok || !meta?.result?.file_path) {
+      throw new Error(meta?.description || 'Không lấy được thông tin file từ Telegram.');
+    }
+    if (meta.result.file_size && meta.result.file_size > maxBytes) {
+      throw new Error(`File vượt quá giới hạn ${Math.round(maxBytes / (1024 * 1024))}MB.`);
+    }
+    const fileRes = await fetch(`https://api.telegram.org/file/bot${cfg.botToken}/${meta.result.file_path}`, {
+      signal: AbortSignal.timeout(15000)
+    });
+    if (!fileRes.ok) throw new Error(`HTTP ${fileRes.status} khi tải file Telegram.`);
+    const arrBuf = await fileRes.arrayBuffer();
+    const buffer = Buffer.from(arrBuf);
+    if (buffer.length > maxBytes) {
+      throw new Error(`File vượt quá giới hạn ${Math.round(maxBytes / (1024 * 1024))}MB.`);
+    }
+    return { buffer, filePath: meta.result.file_path };
+  }
+
+  static async _handleOwnerVoice({ msg, chatId, isReplyToDigest, sendMsg, sendDoc, downloadFile, deps }) {
+    try {
+      const voiceObj = msg.voice || msg.audio;
+      const mimeRaw = String(voiceObj.mime_type || 'audio/ogg').toLowerCase();
+      const mimeType = mimeRaw.includes('ogg') || mimeRaw.includes('opus')
+        ? 'audio/ogg'
+        : (mimeRaw.includes('mpeg') || mimeRaw.includes('mp3') ? 'audio/mp3' : (mimeRaw.includes('mp4') || mimeRaw.includes('m4a') ? 'audio/mp4' : 'audio/ogg'));
+
+      const { buffer } = await downloadFile(voiceObj.file_id, 8 * 1024 * 1024);
+      const dataUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
+
+      const sensory = deps.inspectAudio
+        ? await deps.inspectAudio({ dataUrl, conversationId: `tg_owner_${chatId}` })
+        : await G15SensoryEngine.inspectAudioWithGemini({ orgId: 'org_default', conversationId: `tg_owner_${chatId}`, dataUrl });
+
+      const transcript = String(sensory?.transcript || '').trim();
+      if (!transcript) {
+        await sendMsg({
+          chatId,
+          textHtml: '🎙️ Em đã nhận được ghi âm nhưng âm thanh hơi nhỏ/nhiễu nên chưa chép ra chữ được ạ. Anh thử nói rõ hơn hoặc nhắn chữ giúp em nhé!'
+        });
+        return { action: 'VOICE_EMPTY_TRANSCRIPT' };
+      }
+
+      if (DailyBrainDigestService.isTeachingCommand(transcript, isReplyToDigest)) {
+        const teachRes = await DailyBrainDigestService.teachFromOwnerInput({
+          text: transcript,
+          orgId: 'org_default',
+          sourceLabel: 'Anh Trí (Telegram Voice)',
+          isReplyToDigest
+        });
+        await sendMsg({
+          chatId,
+          textHtml: this._formatTeachResultHtml(teachRes, transcript)
+        });
+        return { action: 'VOICE_BRAIN_TAUGHT', transcript, teachResult: teachRes };
+      }
+
+      await sendMsg({
+        chatId,
+        textHtml: `🎙️ <i>Em nghe được anh nói:</i> "<code>${escapeTelegramHtml(transcript)}</code>"`
+      });
+      const textResult = await this._handleOwnerText({ text: transcript, chatId, isReplyToDigest, sendMsg, sendDoc, deps });
+      return { ...textResult, voiceTranscript: transcript };
+    } catch (err) {
+      await sendMsg({
+        chatId,
+        textHtml: `⚠️ Lỗi xử lý ghi âm Telegram: <code>${escapeTelegramHtml(err.message)}</code>`
+      });
+      return { action: 'VOICE_ERROR', error: err.message };
+    }
+  }
+
+  static async _handleOwnerMediaAttachment({ msg, chatId, sendMsg, downloadFile, deps }) {
+    try {
+      const caption = String(msg.caption || '').trim();
+      let fileId = null;
+      let fileName = 'telegram_upload.jpg';
+      let mimeType = 'image/jpeg';
+      let attType = 'image';
+
+      if (Array.isArray(msg.photo) && msg.photo.length > 0) {
+        const largest = msg.photo[msg.photo.length - 1];
+        fileId = largest.file_id;
+        fileName = `tg_photo_${Date.now()}.jpg`;
+        mimeType = 'image/jpeg';
+        attType = 'image';
+      } else if (msg.document) {
+        fileId = msg.document.file_id;
+        fileName = msg.document.file_name || 'document';
+        mimeType = String(msg.document.mime_type || '').toLowerCase();
+        if (mimeType === 'application/pdf' || /\.pdf$/i.test(fileName)) {
+          attType = 'pdf';
+          mimeType = 'application/pdf';
+        } else if (mimeType.startsWith('image/')) {
+          attType = 'image';
+        } else {
+          await sendMsg({
+            chatId,
+            textHtml: `⚠️ Hiện em hỗ trợ đọc trực tiếp <b>Ảnh chụp</b>, <b>File PDF</b> và <b>Tin nhắn thoại</b> trên Telegram (file <code>${escapeTelegramHtml(fileName)}</code> chưa hỗ trợ).`
+          });
+          return { action: 'UNSUPPORTED_DOC_MIME' };
+        }
+      }
+
+      const { buffer } = await downloadFile(fileId, 10 * 1024 * 1024);
+      const dataUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
+
+      const brain = deps.centralBrain || await getCentralBrainLazy();
+      const res = await brain.processChat({
+        message: caption || (attType === 'pdf' ? 'Phân tích giúp anh file PDF này' : 'Nhận diện thiết bị/ảnh này và đối chiếu kho giúp anh'),
+        conversationId: `tg_owner_${chatId}`,
+        userContext: { isOwner: true, role: 'OWNER', userId: 'owner_tri', orgId: 'org_default' },
+        attachment: { type: attType, fileName, dataUrl },
+        channel: 'TELEGRAM'
+      });
+
+      let extraOwnerStock = '';
+      if (res?.recommendedProduct?.id) {
+        const prodRow = await db.get('SELECT name, price, cost_price, stock_qty FROM products WHERE id = ?', [res.recommendedProduct.id]).catch(() => null);
+        if (prodRow) {
+          const price = Number(prodRow.price || 0);
+          const cost = Number(prodRow.cost_price || 0);
+          const stock = prodRow.stock_qty != null ? prodRow.stock_qty : 'Chưa nhập';
+          const marginLine = cost > 0 && price > 0
+            ? `Giá vốn: <b>${cost.toLocaleString('vi-VN')} đ</b> · Lãi: <b>${(price - cost).toLocaleString('vi-VN')} đ (${(((price - cost) / price) * 100).toFixed(1)}%)</b>`
+            : 'Chưa nhập giá vốn';
+          extraOwnerStock = `\n\n🔐 <b>Thông số nội bộ Sếp Trí:</b>\n• Tồn kho: <b>${escapeTelegramHtml(stock)}</b>\n• ${marginLine}`;
+        }
+      }
+
+      await sendMsg({
+        chatId,
+        textHtml: formatMarkdownToTelegramHtml(res?.reply || 'Em đã xem xong tài liệu ạ.') + extraOwnerStock
+      });
+
+      return {
+        action: attType === 'pdf' ? 'OWNER_PDF_INSPECTED' : 'OWNER_PHOTO_INSPECTED',
+        matchedProduct: res?.recommendedProduct?.name || null
+      };
+    } catch (err) {
+      await sendMsg({
+        chatId,
+        textHtml: `⚠️ Không đọc được file/ảnh Telegram: <code>${escapeTelegramHtml(err.message)}</code>`
+      });
+      return { action: 'MEDIA_ERROR', error: err.message };
+    }
+  }
+
+  static _formatTeachResultHtml(teachRes, voiceTranscript = null) {
+    if (!teachRes?.success) {
+      return `⚠️ ${escapeTelegramHtml(teachRes?.error || 'Chưa lưu được bài học mới.')}`;
+    }
+    const voiceHeader = voiceTranscript
+      ? `🎙️ <i>Nghe anh nói:</i> "<code>${escapeTelegramHtml(voiceTranscript)}</code>"\n\n`
+      : '';
+    if (teachRes.mode === 'GAP_RESOLVED_AND_APPROVED') {
+      return (
+        `${voiceHeader}✅ <b>ĐÃ NẠP VÀO NÃO & KÍCH HOẠT NGAY CHO WEB!</b>\n\n` +
+        `❓ <b>Ca khó vừa xử lý:</b> ${escapeTelegramHtml(teachRes.question)}\n` +
+        `💡 <b>Câu trả lời chuẩn mới:</b> ${escapeTelegramHtml(teachRes.taughtRule)}\n` +
+        `<i>(Khách trên website hỏi lại câu tương tự sẽ dùng ngay lời dạy này của anh!)</i>`
+      );
+    }
+    return (
+      `${voiceHeader}🧠 <b>ĐÃ CẤY KINH NGHIỆM BÁN HÀNG VÀO NÃO (G16)!</b>\n\n` +
+      `🏷️ <b>Từ khóa kích hoạt:</b> <code>${escapeTelegramHtml(teachRes.question || 'chung')}</code>\n` +
+      `📌 <b>Quy tắc áp dụng:</b> ${escapeTelegramHtml(teachRes.taughtRule)}`
+    );
+  }
+
+  static async _handleOwnerText({ text, chatId, isReplyToDigest = false, sendMsg, sendDoc, deps }) {
     const lower = text.toLowerCase();
 
     if (lower === '/start' || lower === '/help') {
       await sendMsg({
         chatId,
         textHtml:
-          '🧠 <b>TRÍ AI – ĐIỀU KHIỂN 2 CHIỀU CHO ANH TRÍ</b>\n\n' +
-          'Anh có thể gõ lệnh nhanh hoặc nhắn tiếng Việt tự nhiên như trên Web:\n' +
+          '🧠 <b>TRÍ AI – ĐIỀU KHIỂN 2 CHIỀU & DẠY NÃO CHO ANH TRÍ</b>\n\n' +
+          'Anh có thể <b>nhắn chữ</b>, <b>gửi ghi âm (Voice)</b> hoặc <b>gửi Ảnh / PDF</b> thẳng vào đây:\n' +
+          '• <b>/cakho</b> — Xem các câu hỏi bị vấp / 👎 cần Sếp dạy (tự báo mỗi sáng 08:00)\n' +
+          '• <b>/day Số 1: ...</b> hoặc <b>Dạy não: từ nay...</b> — Cấy kiến thức mới vào não ngay lập tức\n' +
           '• <b>/lich</b> — Xem lịch hẹn & việc cần làm (đồng bộ Admin)\n' +
           '• <b>/nhac 15 phút nữa gọi anh Nam</b> — Tạo lịch nhắc (lưu Admin & tới giờ tự ting-ting về Telegram)\n' +
           '• <b>/xong 1</b> — Đánh dấu xong việc số 1 trong danh sách\n' +
           '• <b>/baocao</b> — Báo cáo khách Lead, Báo giá & Tồn kho hôm nay\n' +
           '• <b>/baogia Silicon MC-2300</b> — Lập báo giá & gửi thẳng file <b>.pdf</b> về đây\n' +
-          '• Hoặc hỏi thẳng mọi thứ: <i>"giá vốn mã X"</i>, <i>"lãi ròng"</i>, <i>"soạn tin nhắn chốt khách..."</i>'
+          '• 🎙️ <b>Bấm micro nói</b> hoặc 📷 <b>chụp ảnh máy</b> gửi thẳng để hỏi tồn kho, giá vốn hoặc dạy não!'
       });
       return { action: 'HELP_SHOWN' };
+    }
+
+    if (lower === '/cakho' || lower === '/hoc' || lower.startsWith('/cakho ')) {
+      const digestHtml = await DailyBrainDigestService.buildDifficultCasesTelegramHtml({ orgId: 'org_default', limit: 5 });
+      await sendMsg({ chatId, textHtml: digestHtml });
+      return { action: 'DIFFICULT_CASES_SHOWN' };
+    }
+
+    if (DailyBrainDigestService.isTeachingCommand(text, isReplyToDigest)) {
+      const teachRes = await DailyBrainDigestService.teachFromOwnerInput({
+        text,
+        orgId: 'org_default',
+        sourceLabel: 'Anh Trí (Telegram Chat)',
+        isReplyToDigest
+      });
+      await sendMsg({ chatId, textHtml: this._formatTeachResultHtml(teachRes) });
+      return { action: 'TEXT_BRAIN_TAUGHT', teachResult: teachRes };
     }
 
     if (lower === '/lich' || lower.startsWith('/lich ')) {

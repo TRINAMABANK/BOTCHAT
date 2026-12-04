@@ -435,6 +435,12 @@ export class CentralBrainService {
             };
             res.toolsUsed = [...new Set([...(res.toolsUsed || []), 'g16_collective_synthesis'])];
           }
+        } else if (res.reply && !['FOUNDER_IDENTITY_RESOLVED', 'OWNER_DAILY_TRAFFIC_REPORT', 'OWNER_TASK_RECORDED', 'QUOTATION_CREATED', 'WEATHER_FORECAST_RESOLVED', 'CONVERSATIONAL_CHAT'].includes(String(res.stage || ''))) {
+          const ownerTip = await G16CollectiveEngine.matchOwnerTaughtAdvice(msg, orgId);
+          if (ownerTip && !res.reply.includes(ownerTip.slice(0, 24))) {
+            res.reply += `\n\n📌 **Kinh nghiệm từ Shop Anh Trí:** ${ownerTip}`;
+            res.toolsUsed = [...new Set([...(res.toolsUsed || []), 'owner_taught_procedure_recall'])];
+          }
         }
         if (activeCustomerProfile) {
           res.customerProfile = {

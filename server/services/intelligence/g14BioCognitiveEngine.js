@@ -12,6 +12,7 @@
 
 import { randomUUID } from 'crypto';
 import db from '../../db.js';
+import { HumanMemoryEngine } from './humanMemoryEngine.js';
 
 export const CUSTOMER_STYLES = {
   DIRECT_NET: 'DIRECT_NET',
@@ -59,19 +60,19 @@ export class G14BioCognitiveEngine {
       }
     }
 
-    // Reinforce or weaken matching procedural memory
+    // Reinforce or weaken matching procedural memory (real schema: procedure_id, procedure_name, usage_count)
     if (targetProcedure) {
       try {
         const proc = await db.get(
-          'SELECT id, success_count FROM ai_memory_procedures WHERE org_id = ? AND name = ? LIMIT 1',
-          [orgId, targetProcedure]
+          'SELECT procedure_id, usage_count FROM ai_memory_procedures WHERE procedure_name = ? LIMIT 1',
+          [targetProcedure]
         );
         if (proc) {
           const delta = normalizedType === 'DOPAMINE_REWARD' ? 1 : -1;
-          const nextCount = Math.max(0, Number(proc.success_count || 0) + delta);
+          const nextCount = Math.max(0, Number(proc.usage_count || 1) + delta);
           await db.run(
-            'UPDATE ai_memory_procedures SET success_count = ?, updated_at = ? WHERE id = ?',
-            [nextCount, nowIso, proc.id]
+            'UPDATE ai_memory_procedures SET usage_count = ?, updated_at = ? WHERE procedure_id = ?',
+            [nextCount, nowIso, proc.procedure_id]
           );
         }
       } catch {}
@@ -196,34 +197,39 @@ export class G14BioCognitiveEngine {
     let negativePatternsPruned = 0;
     let staleMemoriesDecayed = 0;
 
-    // 1. Consolidate high-reward patterns into procedural lessons
+    // 1. Consolidate high-reward patterns into procedural lessons (via real ai_memories + ai_memory_procedures schema)
     if (dopamineSignals.length > 0) {
       const topReward = dopamineSignals[0];
       const procName = `G14_CONSOLIDATED_WIN_${cycleDate.replace(/-/g, '')}`;
-      const existingProc = await db.get('SELECT id, success_count FROM ai_memory_procedures WHERE org_id = ? AND name = ?', [orgId, procName]).catch(() => null);
+      const existingProc = await db.get(
+        'SELECT procedure_id, usage_count FROM ai_memory_procedures WHERE procedure_name = ?',
+        [procName]
+      ).catch(() => null);
       if (!existingProc) {
-        await db.run(
-          `INSERT INTO ai_memory_procedures (id, org_id, name, trigger_pattern, steps_json, success_count, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            `proc_${randomUUID().slice(0, 8)}`,
-            orgId,
-            procName,
-            topReward.context_summary || 'Tư vấn chốt đơn hiệu quả',
-            JSON.stringify([
+        await HumanMemoryEngine.remember({
+          memoryType: 'PROCEDURAL',
+          content: 'Ưu tiên giữ ngữ cảnh sản phẩm chuẩn xác, báo giá minh bạch VAT 10% và mời liên hệ Hotline 0982441446.',
+          subject: topReward.context_summary || 'Tư vấn chốt đơn hiệu quả',
+          entityId: 'owner_tri',
+          source: 'G14_SLEEP_CONSOLIDATION',
+          confidence: 0.95,
+          ownerId: 'owner_tri',
+          tenantId: orgId,
+          sensitivity: 'PUBLIC',
+          extraData: {
+            procedureName: procName,
+            triggerCondition: topReward.context_summary || 'Tư vấn chốt đơn hiệu quả',
+            steps: [
               'Ưu tiên giữ ngữ cảnh sản phẩm chuẩn xác và báo giá minh bạch VAT 10%.',
               'Đề xuất bước liên hệ Hotline 0982441446 / xin SĐT tự nhiên khi khách có tín hiệu chốt.'
-            ]),
-            dopamineSignals.length,
-            nowIso,
-            nowIso
-          ]
-        ).catch(() => {});
+            ]
+          }
+        }).catch(() => {});
         positivePatternsLearned = 1;
       } else {
         await db.run(
-          'UPDATE ai_memory_procedures SET success_count = ?, updated_at = ? WHERE id = ?',
-          [Math.max(Number(existingProc.success_count || 0), dopamineSignals.length), nowIso, existingProc.id]
+          'UPDATE ai_memory_procedures SET usage_count = ?, updated_at = ? WHERE procedure_id = ?',
+          [Math.max(Number(existingProc.usage_count || 1), dopamineSignals.length), nowIso, existingProc.procedure_id]
         ).catch(() => {});
         positivePatternsLearned = 1;
       }

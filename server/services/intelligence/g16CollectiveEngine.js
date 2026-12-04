@@ -79,7 +79,11 @@ export class G16CollectiveEngine {
 
     const adaptedStyle = customerProfile?.style_preference || 'WARM_CONSULTATIVE';
     const learnedLessons = await db.all(
-      'SELECT name, trigger_pattern, steps_json FROM ai_memory_procedures WHERE org_id = ? ORDER BY success_count DESC, updated_at DESC LIMIT 3',
+      `SELECT p.procedure_name, p.trigger_condition, p.steps_json, p.usage_count
+       FROM ai_memory_procedures p
+       LEFT JOIN ai_memories m ON p.memory_id = m.memory_id
+       WHERE p.is_verified = 1 AND (m.tenant_id = ? OR m.tenant_id IS NULL OR m.tenant_id = 'org_default')
+       ORDER BY p.usage_count DESC, p.updated_at DESC LIMIT 5`,
       [orgId]
     ).catch(() => []);
 
@@ -106,7 +110,8 @@ export class G16CollectiveEngine {
         }[adaptedStyle] || '';
 
         const lessonText = (learnedLessons || []).map((l) => {
-          try { return `- ${l.name}: ${(JSON.parse(l.steps_json || '[]') || []).join(' ')}`; } catch { return `- ${l.name}`; }
+          const title = l.procedure_name || l.trigger_condition || 'Kinh nghiệm';
+          try { return `- ${title}: ${(JSON.parse(l.steps_json || '[]') || []).join(' ')}`; } catch { return `- ${title}`; }
         }).join('\n');
 
         const prompt = `Bạn là Hội đồng Tổng hợp Tiền Phát Ngôn G16 của TRÍ AI (Sáng lập: Anh Quang Nhựt Trí – Hotline: 0982441446).
@@ -152,6 +157,10 @@ QUY TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM):
 
     // Fast deterministic style & G16 value calibration when offline/no-key or LLM skipped
     let refinedReply = draftReply;
+    const matchedOwnerRule = this._findMatchingOwnerRule(message, learnedLessons);
+    if (matchedOwnerRule && !refinedReply.includes(matchedOwnerRule.slice(0, 24))) {
+      refinedReply += `\n\n📌 **Lưu ý chuyên môn từ Shop:** ${matchedOwnerRule}`;
+    }
     if (hasPriceDiscountConflict && !/(vat|bảo hành|tận nơi|0982441446)/i.test(refinedReply)) {
       refinedReply += `\n\n💡 *Góc nhìn G16 TRÍ AI:* Mức giá niêm yết bên em đi kèm đầy đủ hóa đơn **VAT 10%**, hỗ trợ kiểm tra/bảo hành chính hãng tận nơi qua **Hotline 0982441446 (Anh Trí)** để anh/chị an tâm vận hành lâu dài thay vì chọn máy trôi nổi thiếu bảo trì ạ.`;
     }
@@ -165,6 +174,46 @@ QUY TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM):
       perspectivesCount: perspectives.length,
       refinedReply
     };
+  }
+
+  /**
+   * Match verified Owner-taught procedural rules against a customer query (both Fast & Deep paths).
+   */
+  static _findMatchingOwnerRule(message = '', rows = []) {
+    const msgLower = String(message || '').toLowerCase();
+    if (!msgLower || !Array.isArray(rows) || rows.length === 0) return null;
+    for (const row of rows) {
+      if (!String(row.procedure_name || '').startsWith('OWNER_TAUGHT_')) continue;
+      const keywords = String(row.trigger_condition || '')
+        .toLowerCase()
+        .split(/[,;\s]+/)
+        .map((k) => k.trim())
+        .filter((k) => k.length >= 2);
+      if (keywords.length === 0) continue;
+      const hits = keywords.filter((kw) => msgLower.includes(kw)).length;
+      if (hits >= 2 || (keywords.length === 1 && hits === 1)) {
+        try {
+          const steps = JSON.parse(row.steps_json || '[]');
+          if (Array.isArray(steps) && steps[0]) return String(steps[0]);
+        } catch {}
+      }
+    }
+    return null;
+  }
+
+  static async matchOwnerTaughtAdvice(message = '', orgId = 'org_default') {
+    const raw = String(message || '').trim();
+    if (!raw || raw.length < 4) return null;
+    const rows = await db.all(
+      `SELECT p.procedure_name, p.trigger_condition, p.steps_json
+       FROM ai_memory_procedures p
+       LEFT JOIN ai_memories m ON p.memory_id = m.memory_id
+       WHERE p.is_verified = 1 AND p.procedure_name LIKE 'OWNER_TAUGHT_%'
+         AND (m.tenant_id = ? OR m.tenant_id IS NULL OR m.tenant_id = 'org_default')
+       ORDER BY p.usage_count DESC, p.updated_at DESC LIMIT 12`,
+      [orgId]
+    ).catch(() => []);
+    return this._findMatchingOwnerRule(raw, rows);
   }
 }
 
