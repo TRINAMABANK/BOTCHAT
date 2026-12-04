@@ -2277,7 +2277,7 @@ export class CentralBrainService {
     let shouldConsultKnowledge = Boolean(isDocExplicitQuery);
 
     const hasProductSlot = Boolean(slots.productName || slots.brand || slots.modelCode || slots.categoryDomain || slots.budgetMax);
-    const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|hỏi mua|mua sắm|báo giá|bao gia|so sánh.*(?:máy|laptop|sản phẩm|thiết bị)|tư vấn mua|nâng ngân sách|ngân sách\s*\d+|chọn dòng|chọn loại|kiểm giả|máy đếm tiền)/i.test(trimmedMsg);
+    const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|hỏi mua|mua sắm|có bán|bên\s+(?:shop|em|anh|bạn)\s+có|báo giá|bao gia|so sánh.*(?:máy|laptop|sản phẩm|thiết bị)|tư vấn mua|nâng ngân sách|ngân sách\s*\d+|chọn dòng|chọn loại|kiểm giả|máy đếm tiền)/i.test(trimmedMsg);
     const isPolicyOrFeeDoc = /(?:phụ cấp|công tác phí|khen thưởng|quy chế|nội quy|chính sách|học phí|tiền phạt|thủ tục)\b/i.test(trimmedMsg);
 
     const isSalesPurchaseQuery = !isPolicyOrFeeDoc && Boolean(

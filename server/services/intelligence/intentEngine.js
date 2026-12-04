@@ -1518,8 +1518,8 @@ export class IntentEngine {
 
     const unaccentedClean = this.stripDiacritics(cleanedQuery);
 
-    // Blacklist non-product verbs, fillers, conversational particles, service terms, weather terms
-    const NON_PRODUCT_TERMS = /(?:thi cong|lap dat|khao sat|thao do|di doi|sua chua|bao tri|bao duong|ve sinh may|lap rap|thao lap|hen|gap|nhau|ca phe|cafe|uong|an trua|an toi|di an|lich|ranh|trong|nhac|nho|ban|noi chuyen|tam su|thoi tiet|mưa|mua bao|bao so|nhiet do|nang am|troi nang|nang nong|mua lon|mua to|mua phuun|mua dam|chieu nay|ngay mai|toi nay|sang mai|quan 9|long binh|khieu nai|dia chi|bao hanh|giao hang|doi tra|phi ship|gap nhan vien|nguoi that|chuyen vien|so sanh|khac nhau|ho tro truc tiep|cong viec|cuoc hen|ngay nao|thu sau|thu hai|thu ba|thu tu|thu nam|thu bay|chu nhat|tuan nay|hom nay|tuan toi|dat ngay do|chot lich|dat lich|nguoi yeu|ban gai|ban trai|thong minh|danh sach viec|viec can lam|ke hoach|todo|to do|bao cao|doanh thu|de xem|de coi|thu xem|thu coi|xem sao|biet dau|khong ro|chua ro|the nao|ra sao|sao cung duoc|u de xem|uh|um|u|sao|co gi|khong co|chua|roi|thoi|vay|nhi|the|a|ha|day|kia|thong tin|tren mang|ho tro)/i;
+    // Blacklist non-product verbs, fillers, conversational particles, service terms, weather terms (strict word boundaries so "u"/"a"/"the" never match inside "chuot"!)
+    const NON_PRODUCT_TERMS = /\b(?:thi cong|lap dat|khao sat|thao do|di doi|sua chua|bao tri|bao duong|ve sinh may|lap rap|thao lap|hen|gap|nhau|ca phe|cafe|uong|an trua|an toi|di an|lich|ranh|trong|nhac|nho|ban|noi chuyen|tam su|thoi tiet|mưa|mua bao|bao so|nhiet do|nang am|troi nang|nang nong|mua lon|mua to|mua phuun|mua dam|chieu nay|ngay mai|toi nay|sang mai|quan 9|long binh|khieu nai|dia chi|bao hanh|giao hang|doi tra|phi ship|gap nhan vien|nguoi that|chuyen vien|so sanh|khac nhau|ho tro truc tiep|cong viec|cuoc hen|ngay nao|thu sau|thu hai|thu ba|thu tu|thu nam|thu bay|chu nhat|tuan nay|hom nay|tuan toi|dat ngay do|chot lich|dat lich|nguoi yeu|ban gai|ban trai|thong minh|danh sach viec|viec can lam|ke hoach|todo|to do|bao cao|doanh thu|de xem|de coi|thu xem|thu coi|xem sao|biet dau|khong ro|chua ro|the nao|ra sao|sao cung duoc|u de xem|uh|um|u|sao|co gi|khong co|chua|roi|thoi|vay|nhi|the|a|ha|day|kia|thong tin|tren mang|ho tro)\b/i;
 
     const isWeatherCandidate = this.isWeatherInquiry(rawMessage, normText, unaccentedClean);
     const isFinanceCandidate = /(?:chứng\s+khoán|chung\s+khoan|cổ\s+phiếu|co\s+phieu|vn-index|vnindex|vn30|crypto|bitcoin|lãi\s+suất)/i.test(normText);
@@ -1528,8 +1528,8 @@ export class IntentEngine {
     const isSellingCandidate = this.isCustomerSellingGoods(rawMessage, normText, unaccentedClean);
 
     const unaccentedMasked = unaccentedClean.replace(/\b(?:kiem\s+tra|tra\s+cuu|dieu\s+tra|tra\s+loi|tra\s+gop|tra\s+hang|trao\s+doi)\b/gi, '___verb___');
-    const hasProductSignal = !isWeatherCandidate && !isFinanceCandidate && !isCasualDrink && !isRepairCandidate && !isMaintenanceCandidate && !isSellingCandidate && (!!matchedBrand || !!extractedModelCode || (!!categoryDomain && !isRepairCandidate) || /(?:laptop|may in|may scan|may dem tien|may lanh|tu lanh|man hinh|tivi|tai nghe|chuot|ban phim|tra\b|ca phe|nuoc hoa|muc in|giay in)/i.test(unaccentedMasked));
-    const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|báo giá|giá của|hỏi mua|mua sắm)\b/i.test(normText);
+    const hasProductSignal = !isWeatherCandidate && !isFinanceCandidate && !isCasualDrink && !isRepairCandidate && !isMaintenanceCandidate && !isSellingCandidate && (!!matchedBrand || !!extractedModelCode || (!!categoryDomain && !isRepairCandidate) || /(?:laptop|may tinh|vi tinh|may in|may scan|may dem tien|may lanh|tu lanh|man hinh|tivi|tai nghe|chuot|ban phim|camera|may cham cong|may huy|tra\b|ca phe|nuoc hoa|muc in|giay in)/i.test(unaccentedMasked));
+    const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|báo giá|giá của|hỏi mua|mua sắm|có bán|em có|shop có|bên em có)\b/i.test(normText);
 
     const isNonProductPhrase = isWeatherCandidate || isFinanceCandidate || isCasualDrink || isRepairCandidate || isMaintenanceCandidate || isSellingCandidate || NON_PRODUCT_TERMS.test(unaccentedClean) || (!hasProductSignal && !hasExplicitBuyOrQuote);
     // Preserve product/brand/category when customer also declares their name in the same sentence
