@@ -161,9 +161,10 @@ export class CentralBrainOrchestrator {
     // 4C. Topic Switch: Real Weather Forecast (Live Meteorological Satellite & Radar Data)
     const isDeliveryInRain = /(?:giao\s+hàng|ship|vận\s+chuyển)\s*(?:được\s+không|có\s+không|khi\s+trời\s+mưa)/i.test(pipelineContext.sanitizedText);
     const isRaincoatAdvice = /(?:áo\s+mưa|ao\s+mua)\b/i.test(pipelineContext.sanitizedText);
+    const isProductSalesInquiry = /(?:có\s+bán|co\s+ban|bên\s+(?:shop|em|anh|mình)\s+bán|máy\s+lạnh|may\s+lanh|tủ\s+lạnh|tu\s+lanh|cây\s+nước\s+nóng\s+lạnh|bình\s+nóng\s+lạnh|điều\s+hòa)/i.test(pipelineContext.sanitizedText);
     const intentResult = params.intentResult || (IntentEngine ? IntentEngine.analyzeIntent(pipelineContext.sanitizedText) : {});
 
-    const isWeatherTopic = !isDeliveryInRain && !isRaincoatAdvice && (
+    const isWeatherTopic = !isDeliveryInRain && !isRaincoatAdvice && !isProductSalesInquiry && (
       intentResult.primaryIntent === 'WEATHER_QUERY' ||
       pragmaticProfile.targetTopic === 'WEATHER_FORECAST' ||
       IntentEngine.isWeatherInquiry(pipelineContext.sanitizedText, pipelineContext.sanitizedText, pipelineContext.sanitizedText) ||

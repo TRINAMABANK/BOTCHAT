@@ -153,8 +153,15 @@ export class WeatherService {
    * Parse specific weather query aspect
    */
   static extractQueryAspect(text = '') {
-    const lower = text.toLowerCase();
+    const rawLower = text.toLowerCase();
+    // Never classify appliance/commercial queries ("máy lạnh", "tủ lạnh", "cây nước nóng lạnh", "có bán ... không") as weather
+    const strippedAppliances = rawLower.replace(/(?:máy\s+lạnh|may\s+lanh|tủ\s+lạnh|tu\s+lanh|cây\s+nước\s+nóng\s+lạnh|bình\s+nóng\s+lạnh|máy\s+nước\s+nóng\s+lạnh|nóng\s+lạnh|nước\s+lạnh|điều\s+hòa)/gi, ' ');
+    const hasExplicitWeatherSignal = /(?:thời\s+tiết|thoi\s+tiet|dự\s+báo\s+thời\s+tiết|nhiệt\s+độ|bão\s+số|cơn\s+bão|áp\s+thấp|trời\s+(?:mưa|nắng|nóng|lạnh))/i.test(strippedAppliances);
+    if (!hasExplicitWeatherSignal && /(?:có\s+bán|bán\s+.*không|mua\s+.*không|máy\s+lạnh|tủ\s+lạnh|nóng\s+lạnh|điều\s+hòa)/i.test(rawLower)) {
+      return 'GENERAL_WEATHER';
+    }
 
+    const lower = strippedAppliances;
     if (/(mưa\s+đến\s+mấy\s+giờ|khi\s+nào\s+tạnh|mấy\s+giờ\s+hết\s+mưa|đang\s+mưa\s+hay\s+sắp\s+mưa|khi\s+nao\s+mua|may\s+gio\s+mua)/i.test(lower)) {
       return 'RAIN_TIME_WINDOW';
     }
@@ -167,7 +174,7 @@ export class WeatherService {
     if (/(bão\s+số|cơn\s+bão|áp\s+thấp|thông\s+tin\s+bão|bão\s+đổ\s+bộ)/i.test(lower)) {
       return 'STORM_INQUIRY';
     }
-    if (/(nhiệt\s+độ|bao\s+nhiêu\s+độ|nóng\s+không|lạnh\s+không|thời\s+tiết\s+thế\s+nào|dự\s+báo\s+thời\s+tiết)/i.test(lower)) {
+    if (/(nhiệt\s+độ|bao\s+nhiêu\s+độ|(?:trời|hôm\s+nay|mai|ngoài\s+trời|sáng\s+nay|chiều\s+nay|tối\s+nay)\s+(?:có\s+)?(?:nóng|lạnh)\s+không|\b(?:nóng|lạnh)\s+không\b|thời\s+tiết\s+thế\s+nào|dự\s+báo\s+thời\s+tiết)/i.test(lower)) {
       return 'TEMPERATURE_AND_GENERAL';
     }
 

@@ -443,6 +443,11 @@ export class IntentEngine {
     // If original text has diacritics and explicitly uses "mua" (NOT "mưa"):
     const hasExplicitBuyingWithTones = /\b(?:đáng\s+mua|dang\s+mua|nên\s+mua|nen\s+mua|cần\s+mua|can\s+mua|muốn\s+mua|muon\s+mua|đặt\s+mua|dat\s+mua|chọn\s+mua|mua\s+ngay|hỏi\s+mua|mua\s+hàng|mua\s+laptop|mua\s+máy|mua\s+sản\s+phẩm|mua\s+gì)\b/i.test(rawLower);
     
+    // Commercial appliance / direct store sales guard: "có bán máy lạnh không", "tủ lạnh", "cây nước nóng lạnh"
+    if (/(?:máy\s+lạnh|may\s+lanh|tủ\s+lạnh|tu\s+lanh|cây\s+nước\s+nóng\s+lạnh|bình\s+nóng\s+lạnh|máy\s+nước\s+nóng\s+lạnh|có\s+bán|co\s+ban)/i.test(cleanNorm) && !/(?:thời\s+tiết|thoi\s+tiet|dự\s+báo\s+thời\s+tiết|\bmưa\b)/i.test(rawLower)) {
+      return false;
+    }
+
     // Delivery check: "Trời mưa có giao hàng được không", "Mưa bão có ảnh hưởng tiến độ giao hàng không" -> Delivery policy inquiry
     if (/(?:giao\s+hàng|giao\s+hang|ship|vận\s+chuyển|van\s+chuyen|tiến\s+độ\s+giao\s+hàng|tien\s+do\s+giao\s+hang)\s*(?:được\s+không|duoc\s+khong|có\s+không|co\s+khong|không|khong)/i.test(cleanNorm)) {
       return false;
