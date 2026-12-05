@@ -182,19 +182,29 @@ export const HumanoidChatCard = ({
           <span>{currentMeta.label}</span>
         </div>
 
-        {/* Robot 3D Avatar Image with Sci-Fi Halo */}
-        <div className="relative w-full flex-1 flex items-center justify-center min-h-[120px] sm:min-h-[160px] md:min-h-[350px] max-h-[135px] sm:max-h-[180px] md:max-h-none overflow-hidden rounded-2xl group my-1 md:my-0">
+        {/* Robot Circular Avatar Frame with Concentric Sci-Fi Halo & Gentle Zoom */}
+        <div className="relative w-full flex-1 flex items-center justify-center min-h-[130px] sm:min-h-[175px] md:min-h-[340px] max-h-[145px] sm:max-h-[195px] md:max-h-none overflow-hidden rounded-2xl group my-1 md:my-0">
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-            <div className={`w-36 h-36 sm:w-48 sm:h-48 md:w-64 md:h-64 rounded-full border border-cyan-500/25 ${botState === 'speaking' ? 'animate-spin' : ''} duration-1000`} />
-            <div className="absolute w-28 h-28 sm:w-36 sm:h-36 md:w-52 md:h-52 rounded-full border border-sky-400/25" />
-            <div className={`absolute w-20 h-20 sm:w-28 sm:h-28 md:w-44 md:h-44 rounded-full bg-cyan-500/20 blur-xl md:blur-2xl ${botState === 'speaking' || botState === 'listening' ? 'scale-125' : ''} transition-transform duration-500`} />
+            <div className={`w-36 h-36 sm:w-48 sm:h-48 md:w-[324px] md:h-[324px] rounded-full border border-cyan-500/25 ${botState === 'speaking' ? 'animate-spin' : ''} duration-1000`} />
+            <div className="absolute w-32 h-32 sm:w-44 sm:h-44 md:w-[296px] md:h-[296px] rounded-full border border-sky-400/30" />
+            <div className={`absolute w-28 h-28 sm:w-40 sm:h-40 md:w-[268px] md:h-[268px] rounded-full bg-cyan-500/20 blur-xl md:blur-2xl ${botState === 'speaking' || botState === 'listening' ? 'scale-110' : ''} transition-transform duration-500`} />
           </div>
 
-          <img
-            src="/assets/humanoid_robot.png?v=20261205"
-            alt="TRÍ AI Sales Humanoid Robot"
-            className="relative z-10 max-h-[120px] sm:max-h-[165px] md:max-h-[375px] object-contain rounded-2xl drop-shadow-[0_12px_28px_rgba(0,240,255,0.4)] animate-float"
-          />
+          <div
+            className={`relative z-10 w-[114px] h-[114px] sm:w-[156px] sm:h-[156px] md:w-[264px] md:h-[264px] rounded-full overflow-hidden border-2 transition-shadow duration-500 bg-[#071633] ${
+              botState === 'speaking'
+                ? 'border-cyan-300/85 shadow-[0_0_32px_rgba(0,240,255,0.55)]'
+                : botState === 'listening'
+                  ? 'border-rose-400/80 shadow-[0_0_28px_rgba(244,63,94,0.45)]'
+                  : 'border-cyan-400/55 shadow-[0_0_24px_rgba(0,240,255,0.32)]'
+            }`}
+          >
+            <img
+              src="/assets/humanoid_robot.png?v=20261205"
+              alt="TRÍ AI Sales Humanoid Robot"
+              className="w-full h-full object-cover object-top animate-avatar-breath select-none"
+            />
+          </div>
         </div>
 
         {/* Bottom Voice / Microphone & Audio Equalizer Bar */}

@@ -77,6 +77,20 @@
   animation: float 4.5s ease-in-out infinite;
 }
 
+@keyframes avatarZoomBreath {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.animate-avatar-breath {
+  animation: avatarZoomBreath 7s ease-in-out infinite;
+  will-change: transform;
+}
+
 /* Chạy viền Tím - Đỏ - Đen - Sáng trắng nhẹ khi rê chuột vào ô sản phẩm */
 @keyframes productBorderSpin {
   0% { transform: translate(-50%, -50%) rotate(0deg); }
