@@ -546,6 +546,99 @@ export class KnowledgeGraphEngine {
       return '';
     }
   }
+
+  /**
+   * 8. Causal Business Reasoning Chain (Ngành nghề / Rủi ro vận hành -> Model thực tế SQLite -> Vật tư tương thích KG -> Bảo vệ TCO/Biên lợi nhuận)
+   */
+  static async getCausalSolutionChain(query = '', orgId = 'org_default') {
+    const raw = String(query || '').toLowerCase().trim();
+    if (!raw || raw.length < 3) return { hasChain: false };
+
+    const domains = [
+      {
+        id: 'BANK_CASH',
+        regex: /(ngân hàng|tiệm vàng|thu ngân|đếm tiền|tiền giả|polymer|siêu giả|kiểm đếm)/i,
+        needLabel: 'Kiểm đếm tiền tệ chính xác & chống tiền siêu giả',
+        operationalRisk: 'Rủi ro lọt tiền siêu giả OVI/IR, sai lệch kiểm quỹ cuối ngày và kẹt tiền cũ/ẩm.',
+        productKeywords: ['đếm tiền', 'xinda', 'modul', 'xiudun', 'glory', 'henry', 'oudis'],
+        tcoAdvice: 'Ưu tiên model có đa cảm biến UV/IR/MG/CIS, bảo trì định kỳ mắt đọc để bảo vệ độ chính xác lâu dài thay vì chọn máy rẻ thiếu mắt soi.'
+      },
+      {
+        id: 'OFFICE_PRINT',
+        regex: /(văn phòng|in ấn|máy in|photocopy|kẹt giấy|tốn mực|tài liệu|hợp đồng|hủy giấy)/i,
+        needLabel: 'In ấn & xử lý tài liệu văn phòng ổn định, tối ưu chi phí mực (OpEx)',
+        operationalRisk: 'Rủi ro kẹt giấy giờ cao điểm, hộp mực chính hãng đắt đỏ làm TCO 3 năm vượt xa tiền mua máy ban đầu.',
+        productKeywords: ['máy in', 'brother', 'canon', 'hp', 'epson', 'hủy', 'scan'],
+        tcoAdvice: 'Tính TCO 12-36 tháng (giá máy + mực/drum thay thế) và giữ biên lợi nhuận >= 15% bằng gói bảo dưỡng định kỳ.'
+      },
+      {
+        id: 'RETAIL_POS',
+        regex: /(siêu thị|tạp hóa|cửa hàng|quán|bán hàng|mã vạch|hóa đơn|pos|laptop|máy tính|văn phòng phẩm)/i,
+        needLabel: 'Vận hành bán hàng / làm việc liên tục, tránh nghẽn điểm thu ngân',
+        operationalRisk: 'Rủi ro treo máy giờ cao điểm, chậm quét mã vạch hoặc mất chứng từ thanh toán.',
+        productKeywords: ['laptop', 'lenovo', 'dell', 'asus', 'máy in hóa đơn', 'mã vạch', 'pos', 'xprinter'],
+        tcoAdvice: 'Kết hợp thiết bị chính bền bỉ với vật tư giấy/tem chuẩn để giảm thời gian chết vận hành.'
+      }
+    ];
+
+    const matchedDomain = domains.find((d) => d.regex.test(raw)) || null;
+    if (!matchedDomain) return { hasChain: false };
+
+    try {
+      const activeProducts = await db.all(
+        'SELECT id, name, field, price, cost_price, stock, sku FROM products WHERE is_active = 1 LIMIT 80'
+      ).catch(() => []);
+
+      const candidateProducts = (activeProducts || [])
+        .map((p) => {
+          const hay = `${p.name || ''} ${p.field || ''}`.toLowerCase();
+          let score = 0;
+          for (const kw of matchedDomain.productKeywords) {
+            if (hay.includes(kw)) score += 3;
+            if (raw.includes(kw) && hay.includes(kw)) score += 5;
+          }
+          if (Number(p.stock || 0) > 0) score += 1;
+          return { ...p, _score: score };
+        })
+        .filter((p) => p._score >= 3)
+        .sort((a, b) => b._score - a._score)
+        .slice(0, 3);
+
+      const compatibleConsumables = [];
+      if (candidateProducts[0]?.name && typeof this.findCompatibleItems === 'function') {
+        const compat = await this.findCompatibleItems(candidateProducts[0].name, orgId).catch(() => []);
+        if (Array.isArray(compat)) {
+          compatibleConsumables.push(...compat.slice(0, 3).map((c) => c.name || c.target_name).filter(Boolean));
+        }
+      }
+
+      const prodLines = candidateProducts.map(
+        (p) => `${p.name} (${Number(p.price || 0).toLocaleString('vi-VN')} đ${Number(p.stock || 0) > 0 ? `, tồn ${p.stock}` : ''})`
+      );
+
+      const summaryMarkdown = [
+        `[Chuỗi Suy Luận Nhân Quả (Causal Graph)]:`,
+        `- Nhu cầu cốt lõi: ${matchedDomain.needLabel}`,
+        `- Rủi ro vận hành cần chặn: ${matchedDomain.operationalRisk}`,
+        prodLines.length > 0 ? `- Model phù hợp thực tế trong kho: ${prodLines.join(' ; ')}` : '- Model phù hợp: Đang đối chiếu kho hiện hành',
+        compatibleConsumables.length > 0 ? `- Vật tư / thiết bị tương thích liên kết: ${compatibleConsumables.join(', ')}` : null,
+        `- Nguyên tắc TCO & biên lợi nhuận: ${matchedDomain.tcoAdvice}`
+      ].filter(Boolean).join('\n');
+
+      return {
+        hasChain: true,
+        domainId: matchedDomain.id,
+        customerNeed: matchedDomain.needLabel,
+        operationalRisk: matchedDomain.operationalRisk,
+        recommendedProducts: candidateProducts.map((p) => ({ id: p.id, name: p.name, price: p.price, stock: p.stock })),
+        compatibleConsumables,
+        profitProtectionNote: matchedDomain.tcoAdvice,
+        summaryMarkdown
+      };
+    } catch {
+      return { hasChain: false };
+    }
+  }
 }
 
 export default KnowledgeGraphEngine;

@@ -404,7 +404,7 @@ export class CentralBrainOrchestrator {
     }
 
     // 7F. V4.0 MARKET RADAR & COMPETITOR INTELLIGENCE (Radar Giám sát 24/7)
-    const isMarketRadarQuery = /(?:radar\s+thị\s+trường|tình\s+hình\s+đối\s+thủ|đối\s+thủ\s+xiudun|đối\s+thủ\s+modul|so\s+sánh\s+đối\s+thủ|cảnh\s+báo\s+tiền\s+giả\s+ngân\s+hàng\s+nhà\s+nước|thị\s+trường\s+máy\s+đếm\s+tiền|chiến\s+lược\s+đối\s+thủ)/i.test(pipelineContext.sanitizedText);
+    const isMarketRadarQuery = /(?:radar\s+thị\s+trường|báo\s+cáo\s+đối\s+thủ|tình\s+báo\s+thị\s+trường|cảnh\s+báo\s+tiền\s+giả\s+ngân\s+hàng\s+nhà\s+nước|tình\s+hình\s+đối\s+thủ\s+(?:xiudun|modul))/i.test(pipelineContext.sanitizedText);
     if (isMarketRadarQuery) {
       const radarRes = MarketRadarEngine.scanMarket({
         query: pipelineContext.sanitizedText,
@@ -557,7 +557,7 @@ export class CentralBrainOrchestrator {
     }
 
     // 7K. V6.0 NEURAL VOICE TELEPHONY & STREAMING (Đàm thoại Siêu Thực < 200ms)
-    const isVoiceTelephonyQuery = /(?:đàm\s+thoại\s+giọng\s+nói|voice\s+call|webrtc\s+voice|barge-in|ngắt\s+lời\s+tự\s+nhiên|nhận\s+diện\s+cảm\s+xúc\s+giọng\s+nói)/i.test(pipelineContext.sanitizedText);
+    const isVoiceTelephonyQuery = /(?:khởi\s+tạo\s+đàm\s+thoại\s+giọng\s+nói|webrtc\s+voice|ngắt\s+lời\s+tự\s+nhiên\s+barge-in|nhận\s+diện\s+cảm\s+xúc\s+giọng\s+nói)/i.test(pipelineContext.sanitizedText);
     if (isVoiceTelephonyQuery) {
       const voiceSession = NeuralVoiceTelephonyEngine.initiateCallSession({
         customerPhone: params.customerInfo?.phone || '0982441446',
@@ -588,7 +588,7 @@ export class CentralBrainOrchestrator {
     }
 
     // 7L. V6.0 AUTONOMOUS OUTBOUND CAMPAIGN DISPATCHER (Tổng Đài Gọi Tự Động)
-    const isOutboundCampaignQuery = /(?:chiến\s+dịch\s+gọi\s+điện|outbound\s+campaign|tổng\s+đài\s+tự\s+động|gọi\s+chăm\s+sóc\s+vip|outbound\s+call)/i.test(pipelineContext.sanitizedText);
+    const isOutboundCampaignQuery = /(?:chiến\s+dịch\s+gọi\s+điện|outbound\s+campaign|tổng\s+đài\s+tự\s+động|khởi\s+động\s+.*outbound)/i.test(pipelineContext.sanitizedText);
     if (isOutboundCampaignQuery) {
       const campRes = await AutonomousOutboundCampaignDispatcher.launchCampaign();
       const sampleCall = campRes.dispatchedCalls[0];

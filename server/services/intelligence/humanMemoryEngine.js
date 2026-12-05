@@ -304,7 +304,8 @@ export class HumanMemoryEngine {
       userRole = 'customer', // 'owner', 'staff', 'customer'
       requestingUserId = null,
       tenantId = 'org_default',
-      limit = 10
+      limit = 10,
+      reinforceOnRecall = false
     } = params;
 
     // RBAC FILTERING
@@ -354,14 +355,15 @@ export class HumanMemoryEngine {
 
     try {
       const records = await db.all(sql, queryParams);
-      // Update last_accessed_at for retrieved memories
+      // Synaptic Long-Term Potentiation: active meaningful recall strengthens engram & resets decay clock
       if (records.length > 0) {
         const ids = records.map(r => r.memory_id);
         const placeholders = ids.map(() => '?').join(', ');
-        await db.run(
-          `UPDATE ai_memories SET last_accessed_at = ? WHERE memory_id IN (${placeholders})`,
-          [new Date().toISOString(), ...ids]
-        );
+        const shouldPotentiate = Boolean(reinforceOnRecall || (query && query.trim().length >= 3));
+        const updateSql = shouldPotentiate
+          ? `UPDATE ai_memories SET last_accessed_at = ?, reinforcement_count = MIN(COALESCE(reinforcement_count, 1) + 1, 50) WHERE memory_id IN (${placeholders})`
+          : `UPDATE ai_memories SET last_accessed_at = ? WHERE memory_id IN (${placeholders})`;
+        await db.run(updateSql, [new Date().toISOString(), ...ids]);
       }
       return records;
     } catch (err) {
@@ -430,17 +432,41 @@ export class HumanMemoryEngine {
       } catch {}
     }
 
+    const nowMs = Date.now();
     const scored = baseCandidates.map(mem => {
       const vec = vecMap.get(mem.memory_id) || RagService.computeSemanticEmbedding(mem.content, 128);
       const sim = vec.length === queryVec128.length ? RagService.cosineSimilarity(queryVec128, vec) : 0;
       const lexicalBoost = mem.content && mem.content.toLowerCase().includes(normQuery) ? 0.5 : 0;
+
+      // Ebbinghaus biological retention + Synaptic Long-Term Potentiation (LTP) weighting
+      const refIso = mem.last_accessed_at || mem.updated_at || mem.created_at;
+      const parsedMs = refIso ? Date.parse(refIso) : nowMs;
+      const ageDays = Number.isFinite(parsedMs) ? Math.max(0, (nowMs - parsedMs) / 86400000) : 0;
+      const reinforcement = Math.max(1, Number(mem.reinforcement_count || 1));
+      const stabilityDays = 7 * Math.pow(1.6, Math.min(reinforcement - 1, 8));
+      const retentionScore = Math.exp(-ageDays / stabilityDays);
+      const strengthBoost = Math.min(0.15, Math.log1p(reinforcement) * 0.04) * Number(mem.confidence ?? 1.0);
+      const finalScore = (sim * (0.75 + 0.25 * retentionScore)) + lexicalBoost + strengthBoost;
+
       return {
         ...mem,
-        semanticScore: Number((sim + lexicalBoost).toFixed(4))
+        retentionScore: Number(retentionScore.toFixed(3)),
+        semanticScore: Number(finalScore.toFixed(4))
       };
     });
 
-    return scored.sort((a, b) => b.semanticScore - a.semanticScore).slice(0, limit);
+    const topScored = scored.sort((a, b) => b.semanticScore - a.semanticScore).slice(0, limit);
+    if (topScored.length > 0) {
+      const topIds = topScored.slice(0, 4).map(m => m.memory_id).filter(Boolean);
+      if (topIds.length > 0) {
+        const ph = topIds.map(() => '?').join(', ');
+        await db.run(
+          `UPDATE ai_memories SET last_accessed_at = ?, reinforcement_count = MIN(COALESCE(reinforcement_count, 1) + 1, 50) WHERE memory_id IN (${ph})`,
+          [new Date().toISOString(), ...topIds]
+        ).catch(() => {});
+      }
+    }
+    return topScored;
   }
 
   // ==========================================
@@ -500,16 +526,16 @@ export class HumanMemoryEngine {
     }
   }
 
-  static async getTimeline(entityId = null, limit = 20) {
+  static async getTimeline(entityId = null, limit = 20, tenantId = 'org_default') {
     try {
       let sql = `
         SELECT m.memory_id, m.memory_type, m.content, m.subject, m.entity_id,
                m.confidence, m.created_at, m.event_time, e.event_category, e.outcome
         FROM ai_memories m
         LEFT JOIN ai_memory_episodes e ON m.memory_id = e.memory_id
-        WHERE m.status = 'ACTIVE'
+        WHERE m.status = 'ACTIVE' AND m.tenant_id = ?
       `;
-      const params = [];
+      const params = [tenantId];
       if (entityId) {
         sql += ' AND m.entity_id = ?';
         params.push(entityId);

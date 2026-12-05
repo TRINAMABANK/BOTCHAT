@@ -392,7 +392,8 @@ export class CrmLeadService {
     activeProduct = null,
     db = null,
     source = 'TRÍ AI Humanoid Widget',
-    widgetId = 'WIDGET_HUMANOID_V1'
+    widgetId = 'WIDGET_HUMANOID_V1',
+    consentToContact = undefined
   }) {
     const analysis = await this.extractProductsFromConversation({
       conversationId,
@@ -403,16 +404,20 @@ export class CrmLeadService {
 
     const now = new Date().toISOString();
     const id = leadId || `lead_${randomUUID().slice(0, 8)}`;
+    const cleanPhone = phone ? phone.trim() : '';
+    const digitsOnly = cleanPhone.replace(/\D/g, '');
+    const hasVerifiableConsent = consentToContact === true ||
+      (consentToContact !== false && digitsOnly.length >= 8 && !/(không\s*gọi|đừng\s*gọi|khỏi\s*gọi|không\s*cần\s*liên\s*hệ)/i.test(String(currentMessage || '')));
     const finalCustomerName = (customerName && customerName !== 'Quý Khách' && customerName !== 'Quý khách')
       ? customerName.trim()
-      : (phone ? `Khách ${phone}` : 'Khách hàng');
+      : (cleanPhone ? `Khách ${cleanPhone}` : 'Khách hàng');
 
     const primaryProduct = analysis.products[0] || null;
 
     return {
       id,
       customer_name: finalCustomerName,
-      phone: phone ? phone.trim() : '',
+      phone: cleanPhone,
       email: email ? email.trim() : null,
       product_id: primaryProduct?.id || null,
       product_name: analysis.productName,
@@ -425,7 +430,7 @@ export class CrmLeadService {
       conversation_id: conversationId || null,
       website_source: source,
       widget_id: widgetId,
-      consent_to_contact: 1,
+      consent_to_contact: hasVerifiableConsent ? 1 : 0,
       created_time: now,
       lead_status: 'NEW – WAITING FOR OWNER CONTACT',
       notes: `Hội thoại ghi nhận: ${analysis.conversationSummary}`,

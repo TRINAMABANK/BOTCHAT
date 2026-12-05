@@ -548,7 +548,16 @@ export class SmartSalesConsultant {
       orgId = 'org_default'
     } = params;
 
-    const targetProd = selectedProduct || allProducts[0] || null;
+    const rawProd = selectedProduct || allProducts[0] || null;
+    const resolvedProdName = rawProd?.name || rawProd?.active_product_name || rawProd?.product_name || rawProd?.productName || null;
+    const targetProd = resolvedProdName
+      ? {
+          ...rawProd,
+          id: rawProd?.id || rawProd?.active_product_id || rawProd?.productId || null,
+          name: resolvedProdName,
+          price: Number(rawProd?.price ?? rawProd?.active_product_price ?? rawProd?.unitPrice ?? 0) || 0
+        }
+      : null;
     const phone = extractedPhone || customerInfo?.phone || customerInfo?.id?.match(/0\d{9}/)?.[0] || null;
     const now = new Date().toISOString();
 

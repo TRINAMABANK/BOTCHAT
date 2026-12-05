@@ -17,6 +17,7 @@ import { UnifiedMemoryCore, TRUTH_TYPES } from './unifiedMemoryCore.js';
 import { HumanMemoryEngine } from './humanMemoryEngine.js';
 import { KnowledgeGraphEngine } from './knowledgeGraphEngine.js';
 import { RagService } from '../ragService.js';
+import G12MultiAgentEngine from './g12MultiAgentEngine.js';
 
 const SPECIALIST_STAGE_PROCEDURES = {
   HARDWARE_VISION_RESOLVED: {
@@ -213,8 +214,16 @@ export class LivingMemoryConsolidator {
       return { consolidated: false, reason: 'EMPTY_OR_TOO_SHORT' };
     }
 
-    const stableEntityId = customerInfo?.phone ||
-      (userId && userId !== 'usr_anonymous' ? userId : conversationId);
+    const resolvedIdentity = await G12MultiAgentEngine.resolveCanonicalCustomer({
+      orgId,
+      phone: customerInfo?.phone || '',
+      userId,
+      conversationId
+    }).catch(() => null);
+
+    const stableEntityId = resolvedIdentity?.canonicalKey && resolvedIdentity.canonicalKey !== 'usr_anonymous'
+      ? resolvedIdentity.canonicalKey
+      : (customerInfo?.phone || (userId && userId !== 'usr_anonymous' ? userId : conversationId));
 
     const results = {
       consolidated: true,

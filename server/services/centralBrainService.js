@@ -72,6 +72,7 @@ import { LivingMemoryConsolidator } from './intelligence/livingMemoryConsolidato
 import { G14BioCognitiveEngine } from './intelligence/g14BioCognitiveEngine.js';
 import { G16CollectiveEngine } from './intelligence/g16CollectiveEngine.js';
 import { G15SensoryEngine } from './multimodal/g15SensoryEngine.js';
+import G12MultiAgentEngine from './intelligence/g12MultiAgentEngine.js';
 
 /**
  * Clean unwanted search engine links and placeholder citation artifacts
@@ -381,10 +382,19 @@ export class CentralBrainService {
 
     const msg = (params.message || '').trim();
     const orgId = params?.orgId || 'org_default';
-    const customerKey = params?.customerInfo?.phone || params?.userId || params?.conversationId || 'usr_anonymous';
+    const msgPhoneHint = CrmLeadService.extractPhoneNumber(msg);
+    const resolvedIdentity = await G12MultiAgentEngine.resolveCanonicalCustomer({
+      orgId,
+      phone: params?.customerInfo?.phone || msgPhoneHint || '',
+      userId: params?.userId,
+      conversationId: params?.conversationId
+    }).catch(() => null);
+    const customerKey = (resolvedIdentity?.canonicalKey && resolvedIdentity.canonicalKey !== 'usr_anonymous')
+      ? resolvedIdentity.canonicalKey
+      : (params?.customerInfo?.phone || params?.userId || params?.conversationId || 'usr_anonymous');
     const isOwner = Boolean(params?.user?.role && ['owner', 'admin', 'superadmin'].includes(String(params.user.role).toLowerCase()));
 
-    // G14 Affective Profile + G44 Two-Speed + PRE-RESPONSE System 2 & G16 Collective Refinement (runs BEFORE persisting/returning!)
+    // G14 Affective Profile + Amygdala Pain Reflex Check + G44 Two-Speed + G16 Collective Refinement
     let activeCustomerProfile = null;
     if (res && res.success) {
       try {
@@ -394,6 +404,21 @@ export class CentralBrainService {
           message: msg,
           isOwner
         });
+
+        if (res.reply) {
+          const painCheck = await G14BioCognitiveEngine.checkPainReflexes({
+            message: msg,
+            draftReply: res.reply,
+            orgId
+          });
+          if (painCheck?.safeDraftReply) {
+            res.reply = painCheck.safeDraftReply;
+          }
+          if (painCheck?.triggered) {
+            res.toolsUsed = [...new Set([...(res.toolsUsed || []), 'g14_pain_reflex_guard'])];
+            res.painReflexHint = painCheck.correctiveHint || null;
+          }
+        }
 
         const speedTier = G16CollectiveEngine.classifyCognitiveTier(msg, res);
         res.cognitiveTier = speedTier;
@@ -425,10 +450,17 @@ export class CentralBrainService {
             customerProfile: activeCustomerProfile,
             system2Result: sys2,
             recommendedProduct: res.recommendedProduct || params?.selectedProduct || null,
+            causalSolutionChain: params?.causalSolutionChain || null,
+            painReflexHint: res?.painReflexHint || '',
             useLlm: useLlmSys2
           });
           if (g16?.applied && g16.refinedReply) {
-            res.reply = g16.refinedReply;
+            const postPainCheck = await G14BioCognitiveEngine.checkPainReflexes({
+              message: msg,
+              draftReply: g16.refinedReply,
+              orgId
+            }).catch(() => null);
+            res.reply = postPainCheck?.safeDraftReply || g16.refinedReply;
             res.g16Collective = {
               mode: g16.mode,
               speedTier: g16.speedTier,
@@ -547,6 +579,23 @@ export class CentralBrainService {
           if (!res.leadCreated) res.leadCreated = capturedLead;
           res.leadCaptured = true;
         }
+
+        const ch = String(params?.conversationId || '').startsWith('zalo_')
+          ? 'zalo'
+          : (String(params?.conversationId || '').startsWith('hotline_') ? 'hotline' : 'web');
+        await G12MultiAgentEngine.linkCustomerIdentity({
+          orgId,
+          phone,
+          customerName: enrichedLead.customer_name,
+          channel: ch,
+          conversationId: params.conversationId,
+          quotedVnd: res?.quotation?.final_amount || res?.quotation?.grand_total || 0
+        }).catch(() => {});
+        await G12MultiAgentEngine.recordStrategyOutcome({
+          orgId,
+          outcomeType: res?.stage === 'QUOTATION_CREATED' ? 'QUOTATION_CREATED' : 'PHONE_CAPTURED',
+          revenueVnd: res?.quotation?.final_amount || 0
+        }).catch(() => {});
       } catch (leadErr) {
         console.warn('[LEAD CAPTURE GUARANTEE ERROR]', leadErr.message);
       }
@@ -555,16 +604,21 @@ export class CentralBrainService {
     if (res && res.reply && params.conversationId) {
       await this._persistAssistantMessage(params.conversationId, res.reply, res.recommendedProduct);
 
-      // Living Memory Consolidation Loop (Episodic + Semantic + Procedural + Vector)
+      // Living Memory Consolidation Loop (Unified Cross-Channel Canonical Identity)
+      const unifiedCustomerInfo = {
+        ...(params.customerInfo || {}),
+        phone: params?.customerInfo?.phone || phone || resolvedIdentity?.phone || null,
+        name: params?.customerInfo?.name || resolvedIdentity?.customerName || null
+      };
       await LivingMemoryConsolidator.consolidateTurn({
         conversationId: params.conversationId,
         orgId: params.orgId || 'org_default',
-        userId: params.userId || params.customerInfo?.phone || params.customerInfo?.id || 'usr_anonymous',
+        userId: customerKey,
         userMessage: msg,
         assistantReply: res.reply,
         stage: res.stage || 'GENERAL',
         recommendedProduct: res.recommendedProduct || params.selectedProduct || null,
-        customerInfo: params.customerInfo || null
+        customerInfo: unifiedCustomerInfo
       }).catch(() => {});
     }
 
@@ -941,12 +995,19 @@ export class CentralBrainService {
     }
     params.activeProductContext = activeProdContext;
 
-    // Knowledge Graph Context Augmentation (Stage 3)
+    // Knowledge Graph + Causal Business Reasoning Augmentation (Stage 3)
     let kgAugmentedContext = '';
     try {
-      kgAugmentedContext = await KnowledgeGraphEngine.getAugmentedContext(trimmedMsg, orgId);
+      const [kgText, causalChain] = await Promise.all([
+        KnowledgeGraphEngine.getAugmentedContext(trimmedMsg, orgId),
+        KnowledgeGraphEngine.getCausalSolutionChain(trimmedMsg, orgId)
+      ]);
+      kgAugmentedContext = [kgText, causalChain?.hasChain ? causalChain.summaryMarkdown : ''].filter(Boolean).join('\n');
       if (kgAugmentedContext) {
         params.knowledgeGraphContext = kgAugmentedContext;
+      }
+      if (causalChain?.hasChain) {
+        params.causalSolutionChain = causalChain;
       }
     } catch {}
 

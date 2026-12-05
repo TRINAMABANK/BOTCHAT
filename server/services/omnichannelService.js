@@ -164,6 +164,11 @@ export class OmnichannelService {
     const senderId = payload.sender?.id || payload.user_id_by_app || `zalo_guest_${randomUUID().slice(0, 6)}`;
     const messageText = payload.message?.text || payload.text || (eventName === 'follow' ? 'Xin chào shop' : '');
     const conversationId = `zalo_${senderId}`;
+    const linkedCustomer = await G12MultiAgentEngine.resolveCanonicalCustomer({
+      orgId: 'org_default',
+      zaloUserId: senderId,
+      conversationId
+    }).catch(() => null);
 
     let replyText = '';
     let chatRes = null;
@@ -171,10 +176,21 @@ export class OmnichannelService {
       chatRes = await CentralBrainService.processChat({
         conversationId,
         message: messageText,
+        userId: linkedCustomer?.canonicalKey || conversationId,
+        customerInfo: linkedCustomer?.phone ? { phone: linkedCustomer.phone, name: linkedCustomer.customerName } : undefined,
         orgId: 'org_default',
         clientDevice: 'zalo_oa'
       });
       replyText = chatRes?.reply || '';
+      if (chatRes?.leadCreated?.phone) {
+        await G12MultiAgentEngine.linkCustomerIdentity({
+          orgId: 'org_default',
+          phone: chatRes.leadCreated.phone,
+          customerName: chatRes.leadCreated.customer_name || chatRes.leadCreated.name,
+          channel: 'zalo',
+          conversationId
+        }).catch(() => {});
+      }
     }
 
     const dispatchResult = (!isSimulated && replyText && cfg.zaloAccessTokenConfigured)
@@ -246,16 +262,20 @@ export class OmnichannelService {
       [conversationId, cleanPhone]
     ).catch(() => null);
 
+    const explicitConsent = eventType === 'CALLBACK_REQUEST' ||
+      /(?:gọi lại|liên hệ|tư vấn|báo giá|đặt mua)/i.test(String(transcript || ''));
+
     if (!existingHotlineLead) {
       await db.run(
-        `INSERT INTO leads (customer_name, phone, product_name, customer_requirement, conversation_id, lead_status, notes, created_time)
-         VALUES (?, ?, ?, ?, ?, 'waiting_call', ?, ?)`,
+        `INSERT INTO leads (customer_name, phone, product_name, customer_requirement, conversation_id, consent_to_contact, lead_status, notes, created_time)
+         VALUES (?, ?, ?, ?, ?, ?, 'waiting_call', ?, ?)`,
         [
           callerName,
           cleanPhone,
           productInterest || aiRes?.recommendedProduct?.name || 'Tư vấn Hotline',
           effectiveMsg,
           conversationId,
+          explicitConsent ? 1 : 0,
           `[${eventType}] Tự động tiếp nhận từ kênh ${channel}`,
           nowIso
         ]

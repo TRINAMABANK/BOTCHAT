@@ -20,6 +20,158 @@ export const CLOSING_STRATEGIES = [
 ];
 
 export class G12MultiAgentEngine {
+  static normalizePhone(rawPhone = '') {
+    let digits = String(rawPhone || '').replace(/[^\d]/g, '');
+    if (digits.startsWith('84') && digits.length >= 10) digits = `0${digits.slice(2)}`;
+    return digits.length >= 8 ? digits : '';
+  }
+
+  /**
+   * Resolve a unified cross-channel customer key (`person_<phone>`) from phone, conversationId, zaloUserId, or userId.
+   */
+  static async resolveCanonicalCustomer({
+    orgId = 'org_default',
+    phone = '',
+    userId = null,
+    conversationId = null,
+    zaloUserId = null
+  } = {}) {
+    let cleanPhone = this.normalizePhone(phone);
+    if (!cleanPhone && String(conversationId || '').startsWith('hotline_')) {
+      cleanPhone = this.normalizePhone(String(conversationId).slice('hotline_'.length));
+    }
+
+    const fallbackKey = (userId && userId !== 'usr_anonymous')
+      ? String(userId)
+      : (zaloUserId ? `zalo_${zaloUserId}` : (conversationId || 'usr_anonymous'));
+
+    try {
+      let row = null;
+      if (cleanPhone) {
+        row = await db.get(
+          'SELECT * FROM g12_unified_identities WHERE phone = ? AND org_id = ? LIMIT 1',
+          [cleanPhone, orgId]
+        );
+      }
+
+      const probeTokens = [
+        conversationId,
+        zaloUserId ? `zalo_${zaloUserId}` : null,
+        userId && userId !== 'usr_anonymous' ? userId : null
+      ].filter(Boolean);
+
+      if (!row && probeTokens.length > 0) {
+        for (const tok of probeTokens) {
+          row = await db.get(
+            'SELECT * FROM g12_unified_identities WHERE org_id = ? AND conversation_ids_json LIKE ? ORDER BY last_seen_at DESC LIMIT 1',
+            [orgId, `%${tok}%`]
+          );
+          if (row) break;
+        }
+      }
+
+      if (!row && !cleanPhone && conversationId) {
+        const leadRow = await db.get(
+          "SELECT phone, customer_name FROM leads WHERE conversation_id = ? AND phone IS NOT NULL AND phone != '' ORDER BY updated_at DESC LIMIT 1",
+          [conversationId]
+        );
+        if (leadRow?.phone) {
+          cleanPhone = this.normalizePhone(leadRow.phone);
+          if (cleanPhone) {
+            return {
+              canonicalKey: `person_${cleanPhone}`,
+              phone: cleanPhone,
+              customerName: leadRow.customer_name || null,
+              channels: [],
+              conversationIds: [conversationId],
+              lifetimeQuotedVnd: 0,
+              matchedFromGraph: true
+            };
+          }
+        }
+      }
+
+      if (row) {
+        const resolvedPhone = this.normalizePhone(row.phone) || cleanPhone;
+        return {
+          canonicalKey: resolvedPhone ? `person_${resolvedPhone}` : fallbackKey,
+          phone: resolvedPhone || null,
+          customerName: row.customer_name || null,
+          channels: JSON.parse(row.channels_json || '[]'),
+          conversationIds: JSON.parse(row.conversation_ids_json || '[]'),
+          lifetimeQuotedVnd: Number(row.lifetime_quoted_vnd || 0),
+          matchedFromGraph: true
+        };
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+
+    return {
+      canonicalKey: cleanPhone ? `person_${cleanPhone}` : fallbackKey,
+      phone: cleanPhone || null,
+      customerName: null,
+      channels: [],
+      conversationIds: conversationId ? [conversationId] : [],
+      lifetimeQuotedVnd: 0,
+      matchedFromGraph: false
+    };
+  }
+
+  /**
+   * Fetch holistic single-person context (channels visited, G14 profile, recent quotes & leads).
+   */
+  static async getUnifiedCustomerSummary({
+    orgId = 'org_default',
+    phone = '',
+    conversationId = null,
+    userId = null,
+    zaloUserId = null
+  } = {}) {
+    const resolved = await this.resolveCanonicalCustomer({ orgId, phone, userId, conversationId, zaloUserId });
+    if (!resolved.phone && !resolved.matchedFromGraph) {
+      return { ...resolved, recentQuotes: [], recentLeads: [], profile: null, summaryText: '' };
+    }
+
+    try {
+      const [profile, recentQuotes, recentLeads] = await Promise.all([
+        db.get('SELECT * FROM g14_customer_profiles WHERE customer_key = ? LIMIT 1', [resolved.canonicalKey]).catch(() => null),
+        resolved.phone
+          ? db.all('SELECT id, quote_code, final_amount, status, created_at FROM quotations WHERE customer_phone = ? ORDER BY created_at DESC LIMIT 3', [resolved.phone]).catch(() => [])
+          : Promise.resolve([]),
+        resolved.phone
+          ? db.all('SELECT id, customer_name, product_name, lead_status, created_time FROM leads WHERE phone = ? ORDER BY created_time DESC LIMIT 3', [resolved.phone]).catch(() => [])
+          : Promise.resolve([])
+      ]);
+
+      const parts = [];
+      if (resolved.customerName && resolved.customerName !== 'Khách hàng') {
+        parts.push(`Khách quen: ${resolved.customerName}`);
+      }
+      if (resolved.channels.length > 0) {
+        parts.push(`Đa kênh đã tương tác: ${resolved.channels.join(', ')}`);
+      }
+      if (profile?.style_preference) {
+        parts.push(`Gu giao tiếp: ${profile.style_preference}${profile.budget_sensitivity ? ` (${profile.budget_sensitivity})` : ''}`);
+      }
+      if (recentQuotes.length > 0) {
+        parts.push(`Báo giá gần nhất: ${recentQuotes[0].quote_code || recentQuotes[0].id} (${Number(recentQuotes[0].final_amount || 0).toLocaleString('vi-VN')}đ - ${recentQuotes[0].status})`);
+      } else if (recentLeads.length > 0 && recentLeads[0].product_name) {
+        parts.push(`Sản phẩm từng quan tâm: ${recentLeads[0].product_name}`);
+      }
+
+      return {
+        ...resolved,
+        profile,
+        recentQuotes,
+        recentLeads,
+        summaryText: parts.join(' | ')
+      };
+    } catch {
+      return { ...resolved, recentQuotes: [], recentLeads: [], profile: null, summaryText: '' };
+    }
+  }
+
   /**
    * Unify customer identity across Web Chat, Zalo OA, and Hotline using normalized phone number.
    */
@@ -31,7 +183,7 @@ export class G12MultiAgentEngine {
     conversationId = null,
     quotedVnd = 0
   } = {}) {
-    const cleanPhone = String(phone || '').replace(/[^\d+]/g, '');
+    const cleanPhone = this.normalizePhone(phone);
     if (cleanPhone.length < 8) return null;
 
     const nowIso = new Date().toISOString();
@@ -115,22 +267,27 @@ export class G12MultiAgentEngine {
     }
   }
 
-  static async recordStrategyOutcome({ strategyId = CLOSING_STRATEGIES[0], outcomeType = 'PHONE_CAPTURED', revenueVnd = 0 } = {}) {
+  static async recordStrategyOutcome({ strategyId = CLOSING_STRATEGIES[0], outcomeType = 'PHONE_CAPTURED', revenueVnd = 0, orgId = 'org_default' } = {}) {
     const nowIso = new Date().toISOString();
     try {
       await db.run(
         `INSERT OR IGNORE INTO g12_strategy_performance (strategy_id, org_id, impressions, phone_captures, quotes_created, conversions_confirmed, revenue_vnd, updated_at)
-         VALUES (?, 'org_default', 1, 0, 0, 0, 0, ?)`,
-        [strategyId, nowIso]
+         VALUES (?, ?, 1, 0, 0, 0, 0, ?)`,
+        [strategyId, orgId, nowIso]
       );
       if (outcomeType === 'PHONE_CAPTURED') {
-        await db.run('UPDATE g12_strategy_performance SET phone_captures = phone_captures + 1, updated_at = ? WHERE strategy_id = ?', [nowIso, strategyId]);
+        await db.run('UPDATE g12_strategy_performance SET phone_captures = phone_captures + 1, updated_at = ? WHERE strategy_id = ? AND org_id = ?', [nowIso, strategyId, orgId]);
       } else if (outcomeType === 'QUOTATION_CREATED') {
-        await db.run('UPDATE g12_strategy_performance SET quotes_created = quotes_created + 1, updated_at = ? WHERE strategy_id = ?', [nowIso, strategyId]);
+        await db.run('UPDATE g12_strategy_performance SET quotes_created = quotes_created + 1, updated_at = ? WHERE strategy_id = ? AND org_id = ?', [nowIso, strategyId, orgId]);
       } else if (outcomeType === 'QUOTATION_CONFIRMED') {
         await db.run(
-          'UPDATE g12_strategy_performance SET conversions_confirmed = conversions_confirmed + 1, revenue_vnd = revenue_vnd + ?, updated_at = ? WHERE strategy_id = ?',
-          [Number(revenueVnd || 0), nowIso, strategyId]
+          'UPDATE g12_strategy_performance SET conversions_confirmed = conversions_confirmed + 1, revenue_vnd = revenue_vnd + ?, updated_at = ? WHERE strategy_id = ? AND org_id = ?',
+          [Number(revenueVnd || 0), nowIso, strategyId, orgId]
+        );
+      } else if (outcomeType === 'PAIN_PENALTY') {
+        await db.run(
+          'UPDATE g12_strategy_performance SET impressions = impressions + 2, updated_at = ? WHERE strategy_id = ? AND org_id = ?',
+          [nowIso, strategyId, orgId]
         );
       }
       return { success: true };

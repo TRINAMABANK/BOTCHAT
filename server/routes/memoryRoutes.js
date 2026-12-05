@@ -23,7 +23,8 @@ const router = express.Router();
  */
 router.get('/stats', requireAdmin, async (req, res) => {
   try {
-    const stats = await HumanMemoryEngine.getStats();
+    const orgId = String(req.query.orgId || req.user?.orgId || 'org_default').trim() || 'org_default';
+    const stats = await HumanMemoryEngine.getStats(orgId);
     res.json({ success: true, stats });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -36,8 +37,9 @@ router.get('/stats', requireAdmin, async (req, res) => {
 router.get('/list', requireAdmin, async (req, res) => {
   try {
     const { type, subject, search, limit = 50 } = req.query;
-    let sql = 'SELECT * FROM ai_memories WHERE 1=1';
-    const params = [];
+    const orgId = String(req.query.orgId || req.user?.orgId || 'org_default').trim() || 'org_default';
+    let sql = 'SELECT * FROM ai_memories WHERE tenant_id = ?';
+    const params = [orgId];
 
     if (type && type !== 'ALL') {
       sql += ' AND memory_type = ?';
@@ -68,7 +70,8 @@ router.get('/list', requireAdmin, async (req, res) => {
 router.get('/timeline', requireAdmin, async (req, res) => {
   try {
     const { entityId, limit = 30 } = req.query;
-    const timeline = await HumanMemoryEngine.getTimeline(entityId, parseInt(limit, 10) || 30);
+    const orgId = String(req.query.orgId || req.user?.orgId || 'org_default').trim() || 'org_default';
+    const timeline = await HumanMemoryEngine.getTimeline(entityId, parseInt(limit, 10) || 30, orgId);
     res.json({ success: true, timeline });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -95,6 +98,7 @@ router.get('/contradictions', requireAdmin, async (req, res) => {
 router.post('/remember', requireAdmin, async (req, res) => {
   try {
     const { memoryType, content, subject, entityId, sensitivity, confidence } = req.body;
+    const orgId = String(req.body?.orgId || req.query.orgId || req.user?.orgId || 'org_default').trim() || 'org_default';
     if (!content) {
       return res.status(400).json({ success: false, error: 'Content is required' });
     }
@@ -106,7 +110,8 @@ router.post('/remember', requireAdmin, async (req, res) => {
       entityId: entityId || null,
       source: 'ADMIN_DASHBOARD',
       confidence: parseFloat(confidence) || 1.0,
-      sensitivity: sensitivity || 'INTERNAL'
+      sensitivity: sensitivity || 'INTERNAL',
+      tenantId: orgId
     });
 
     res.json({ success: true, result });
@@ -121,7 +126,8 @@ router.post('/remember', requireAdmin, async (req, res) => {
 router.delete('/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const result = await HumanMemoryEngine.forget({ memoryId: id });
+    const orgId = String(req.query.orgId || req.user?.orgId || 'org_default').trim() || 'org_default';
+    const result = await HumanMemoryEngine.forget({ memoryId: id, tenantId: orgId });
     res.json({ success: true, result });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

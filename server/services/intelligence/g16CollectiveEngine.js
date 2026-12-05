@@ -43,7 +43,17 @@ const FAST_EXEMPT_STAGES = new Set([
   'NATURAL_HUMAN_CONVERSATION_RESOLVED',
   'REPAIR_SERVICE_RESOLVED',
   'MAINTENANCE_SERVICE_RESOLVED',
-  'CUSTOMER_SELLING_RESOLVED'
+  'CUSTOMER_SELLING_RESOLVED',
+  'COFOUNDER_COUNCIL_RESOLVED',
+  'MARKET_RADAR_RESOLVED',
+  'HARDWARE_VISION_RESOLVED',
+  'AUTO_GENETIC_HEALING_RESOLVED',
+  'MICRO_TREASURY_RESOLVED',
+  'B2B_PROCUREMENT_RESOLVED',
+  'VOICE_TELEPHONY_RESOLVED',
+  'OUTBOUND_CAMPAIGN_RESOLVED',
+  'FEDERATED_SWARM_RESOLVED',
+  'EMBODIED_ROBOTICS_RESOLVED'
 ]);
 
 export class G16CollectiveEngine {
@@ -81,6 +91,8 @@ export class G16CollectiveEngine {
     customerProfile = null,
     system2Result = null,
     recommendedProduct = null,
+    causalSolutionChain = null,
+    painReflexHint = '',
     useLlm = false
   } = {}) {
     if (!draftReply || typeof draftReply !== 'string') {
@@ -130,7 +142,7 @@ Nhiệm vụ: Chuẩn hóa và nâng tầm câu trả lời nháp dưới đây 
 CÂU HỎI KHÁCH: "${message}"
 PHONG CÁCH KHÁCH (G14): ${adaptedStyle} (${styleDirective})
 ĐỊNH HƯỚNG SYSTEM 2: ${system2Result?.selectedBranch?.angle || 'Tư vấn chuẩn xác, bảo vệ giá trị thật'}
-BÀI HỌC ĐÃ HỌC TỪ QUÁ KHỨ:
+${causalSolutionChain?.hasChain ? `${causalSolutionChain.summaryMarkdown}\n` : ''}${painReflexHint ? `CẢNH BÁO PHẢN XẠ NÉ LỖI (PAIN REFLEX): ${painReflexHint}\n` : ''}BÀI HỌC ĐÃ HỌC TỪ QUÁ KHỨ:
 ${lessonText || '- Luôn giữ số liệu trung thực từ DB, bảo vệ uy tín Anh Trí.'}
 
 CÂU TRẢ LỜI NHÁP HIỆN TẠI:

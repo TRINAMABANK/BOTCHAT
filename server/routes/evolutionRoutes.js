@@ -35,9 +35,10 @@ router.use(requireAdmin);
  */
 router.get('/dashboard', async (req, res) => {
   try {
-    const latestAssessment = await SelfAssessmentEngine.getLatestAssessment();
-    const activeIssues = await WeaknessDetectionEngine.getActiveIssues();
-    const telemetry = await ContinuousOptimizer.computeDailyTelemetry();
+    const orgId = String(req.query.orgId || req.user?.orgId || 'org_default').trim() || 'org_default';
+    const latestAssessment = await SelfAssessmentEngine.getLatestAssessment(orgId);
+    const activeIssues = await WeaknessDetectionEngine.getActiveIssues(orgId);
+    const telemetry = await ContinuousOptimizer.computeDailyTelemetry(orgId);
 
     // Summary stats
     let totalProposals = 0;
@@ -53,6 +54,7 @@ router.get('/dashboard', async (req, res) => {
 
     res.json({
       success: true,
+      orgId,
       data: {
         system: 'TRÍ AI ONE SUPER BRAIN – G8 Autonomous Evolution Engine',
         founder: 'Anh Quang Nhựt Trí (1982 | 0982441446)',
