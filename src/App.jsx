@@ -1043,6 +1043,23 @@ export const App = () => {
           orderStep={orderStep}
           focusTick={inputFocusTick}
         />
+
+        {/* Micro Trust & Transparency Footer (siêu nhỏ, gọn cho SEO/Google Bot & người dùng) */}
+        <footer className="mt-1.5 pt-1 text-center text-[10px] leading-tight text-slate-500/90 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 select-none">
+          <span>TRÍ AI · Quang Nhựt Trí</span>
+          <span aria-hidden="true">·</span>
+          <a href="tel:0982441446" className="hover:text-cyan-400 transition-colors">0982 441 446</a>
+          <span aria-hidden="true">·</span>
+          <a href="/gioi-thieu" className="hover:text-cyan-400 transition-colors">Giới thiệu</a>
+          <span aria-hidden="true">·</span>
+          <a href="/chinh-sach-bao-mat" className="hover:text-cyan-400 transition-colors">Bảo mật</a>
+          <span aria-hidden="true">·</span>
+          <a href="/dieu-khoan" className="hover:text-cyan-400 transition-colors">Điều khoản</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://share.google/L56vpGqSvtkPMapQY" target="_blank" rel="noopener noreferrer" className="hover:text-cyan-400 transition-colors">Google Maps</a>
+          <span aria-hidden="true">·</span>
+          <a href="https://www.youtube.com/@giamuacomvn" target="_blank" rel="noopener noreferrer" className="hover:text-cyan-400 transition-colors">YouTube @giamuacomvn</a>
+        </footer>
       </main>
 
       {/* Mobile Drawer (chỉ hiện trên Tablet nếu cần, ẩn trên Mobile phone để tránh vướng) */}

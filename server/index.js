@@ -1380,6 +1380,33 @@ app.get('/kien-thuc', async (req, res) => {
   }
 });
 
+app.get(['/gioi-thieu', '/about'], async (req, res) => {
+  try {
+    const html = await SeoEngine.renderAboutHtml();
+    res.type('text/html; charset=utf-8').send(html);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
+app.get(['/chinh-sach-bao-mat', '/privacy'], async (req, res) => {
+  try {
+    const html = await SeoEngine.renderPrivacyHtml();
+    res.type('text/html; charset=utf-8').send(html);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
+app.get(['/dieu-khoan', '/terms'], async (req, res) => {
+  try {
+    const html = await SeoEngine.renderTermsHtml();
+    res.type('text/html; charset=utf-8').send(html);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
 app.get('/kien-thuc/:slug', async (req, res, next) => {
   try {
     const html = await SeoEngine.renderKnowledgeArticleHtml(req.params.slug);

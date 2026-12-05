@@ -16,6 +16,8 @@ import db from '../db.js';
 import { callGemini } from '../geminiService.js';
 
 const SITE_ORIGIN = (process.env.PUBLIC_SITE_URL || 'https://quangnhuttri.com').replace(/\/+$/, '');
+const OFFICIAL_MAPS_URL = 'https://share.google/L56vpGqSvtkPMapQY';
+const OFFICIAL_YOUTUBE_URL = 'https://www.youtube.com/@giamuacomvn';
 
 export function escapeHtml(str = '') {
   return String(str || '')
@@ -200,6 +202,9 @@ Trả về JSON duy nhất:
       'Allow: /san-pham',
       'Allow: /danh-muc',
       'Allow: /kien-thuc',
+      'Allow: /gioi-thieu',
+      'Allow: /chinh-sach-bao-mat',
+      'Allow: /dieu-khoan',
       'Allow: /llms.txt',
       'Allow: /llms-full.txt',
       'Disallow: /api/',
@@ -215,7 +220,10 @@ Trả về JSON duy nhất:
       { loc: `${SITE_ORIGIN}/`, lastmod: today, changefreq: 'daily', priority: '1.0' },
       { loc: `${SITE_ORIGIN}/bo-nao-tri-ai`, lastmod: today, changefreq: 'weekly', priority: '0.95' },
       { loc: `${SITE_ORIGIN}/san-pham`, lastmod: today, changefreq: 'daily', priority: '0.95' },
-      { loc: `${SITE_ORIGIN}/kien-thuc`, lastmod: today, changefreq: 'weekly', priority: '0.9' }
+      { loc: `${SITE_ORIGIN}/kien-thuc`, lastmod: today, changefreq: 'weekly', priority: '0.9' },
+      { loc: `${SITE_ORIGIN}/gioi-thieu`, lastmod: today, changefreq: 'monthly', priority: '0.85' },
+      { loc: `${SITE_ORIGIN}/chinh-sach-bao-mat`, lastmod: today, changefreq: 'monthly', priority: '0.8' },
+      { loc: `${SITE_ORIGIN}/dieu-khoan`, lastmod: today, changefreq: 'monthly', priority: '0.8' }
     ];
 
     for (const c of categories) {
@@ -286,10 +294,13 @@ Trả về JSON duy nhất:
     const orgJsonLd = {
       '@context': 'https://schema.org',
       '@type': 'LocalBusiness',
-      name: 'TRÍ AI – Anh Quang Nhựt Trí',
+      name: 'TRÍ AI – Quang Nhựt Trí',
       url: SITE_ORIGIN,
       telephone: '+84982441446',
-      founder: { '@type': 'Person', name: 'Quang Nhựt Trí' },
+      hasMap: OFFICIAL_MAPS_URL,
+      sameAs: [OFFICIAL_YOUTUBE_URL, OFFICIAL_MAPS_URL],
+      address: { '@type': 'PostalAddress', addressCountry: 'VN' },
+      founder: { '@type': 'Person', name: 'Quang Nhựt Trí', sameAs: OFFICIAL_YOUTUBE_URL },
       description: 'Phân phối máy đếm tiền, thiết bị ngân hàng, thiết bị văn phòng chính hãng & hệ thống tư vấn AI tại Việt Nam.'
     };
     const scripts = [orgJsonLd, ...jsonLdObjects]
@@ -341,7 +352,7 @@ Trả về JSON duy nhất:
     </header>
     ${bodyHtml}
     <footer>
-      <strong>TRÍ AI – Sáng lập Anh Quang Nhựt Trí</strong> · Hotline/Zalo: <a href="tel:0982441446">0982441446</a> · Website: <a href="${SITE_ORIGIN}/">${SITE_ORIGIN}</a>
+      <strong>TRÍ AI – Sáng lập Anh Quang Nhựt Trí</strong> · Hotline/Zalo: <a href="tel:0982441446">0982 441 446</a> · <a href="/gioi-thieu">Giới thiệu</a> · <a href="/chinh-sach-bao-mat">Chính sách bảo mật</a> · <a href="/dieu-khoan">Điều khoản & Bảo hành</a> · <a href="${OFFICIAL_MAPS_URL}" target="_blank" rel="noopener">Google Maps</a> · <a href="${OFFICIAL_YOUTUBE_URL}" target="_blank" rel="noopener">YouTube @giamuacomvn</a>
     </footer>
   </div>
 </body>
@@ -634,6 +645,75 @@ Trả về JSON duy nhất:
           </div>
         </article>
         ${faqHtml}`
+    });
+  }
+
+  static async renderAboutHtml() {
+    const { products, categories, ownerName, hotline } = await this.getPublicCatalogData();
+    return this.wrapLayout({
+      title: `Giới thiệu ${ownerName} & Hệ thống TRÍ AI | quangnhuttri.com`,
+      description: `Thông tin định danh chính thức của ${ownerName} (TRÍ AI) – Hotline ${hotline}, Google Maps xác thực và kênh YouTube chính chủ @giamuacomvn.`,
+      canonicalPath: '/gioi-thieu',
+      bodyHtml: `
+        <article class="card">
+          <span class="badge">HỒ SƠ ĐỊNH DANH CHÍNH THỨC</span>
+          <h1 style="font-size:24px;margin:10px 0">Giới thiệu TRÍ AI – ${escapeHtml(ownerName)}</h1>
+          <p><strong>quangnhuttri.com</strong> là cổng tư vấn bán hàng & chuyển giao công nghệ AI do <strong>Anh ${escapeHtml(ownerName)}</strong> trực tiếp quản lý và vận hành tại Việt Nam.</p>
+          <table>
+            <tr><th>Chủ sở hữu / Đại diện</th><td><strong>${escapeHtml(ownerName)}</strong></td></tr>
+            <tr><th>Hotline / Zalo trực tiếp</th><td><a href="tel:${escapeHtml(hotline)}"><strong>${escapeHtml(hotline)}</strong></a></td></tr>
+            <tr><th>Website chính thức</th><td><a href="${SITE_ORIGIN}/">${SITE_ORIGIN}</a></td></tr>
+            <tr><th>Địa điểm Google Maps</th><td><a href="${OFFICIAL_MAPS_URL}" target="_blank" rel="noopener">${OFFICIAL_MAPS_URL}</a></td></tr>
+            <tr><th>Kênh YouTube chính chủ</th><td><a href="${OFFICIAL_YOUTUBE_URL}" target="_blank" rel="noopener">youtube.com/@giamuacomvn</a></td></tr>
+            <tr><th>Lĩnh vực hoạt động</th><td>Phân phối ${products.length}+ sản phẩm chính hãng (${categories.length} nhóm ngành: thiết bị ngân hàng, máy đếm tiền, văn phòng, điện tử – gia dụng) & triển khai Bộ Não AI bán hàng tự động TRÍ AI.</td></tr>
+          </table>
+          <div style="margin-top:18px;display:flex;flex-wrap:wrap;gap:10px">
+            <a class="btn" href="${OFFICIAL_MAPS_URL}" target="_blank" rel="noopener">📍 Xem trên Google Maps</a>
+            <a class="btn" style="background:#1e293b;color:#e2e8f0;border:1px solid #38bdf8" href="${OFFICIAL_YOUTUBE_URL}" target="_blank" rel="noopener">▶️ Kênh YouTube @giamuacomvn</a>
+            <a class="btn" style="background:#1e293b;color:#e2e8f0;border:1px solid #38bdf8" href="/chinh-sach-bao-mat">🔒 Chính sách bảo mật</a>
+          </div>
+        </article>`
+    });
+  }
+
+  static async renderPrivacyHtml() {
+    const { ownerName, hotline } = await this.getPublicCatalogData();
+    return this.wrapLayout({
+      title: `Chính sách Bảo mật Dữ liệu Cá nhân | TRÍ AI – ${ownerName}`,
+      description: `Cam kết bảo vệ số điện thoại, thông tin liên hệ và dữ liệu hội thoại của khách hàng trên quangnhuttri.com theo quy định bảo vệ dữ liệu cá nhân.`,
+      canonicalPath: '/chinh-sach-bao-mat',
+      bodyHtml: `
+        <article class="card">
+          <span class="badge">MINH BẠCH DỮ LIỆU CÁ NHÂN</span>
+          <h1 style="font-size:24px;margin:10px 0">Chính sách Bảo mật Thông tin Khách hàng</h1>
+          <p>Website <strong>${SITE_ORIGIN}</strong> (quản lý bởi <strong>${escapeHtml(ownerName)}</strong>, Hotline <strong>${escapeHtml(hotline)}</strong>) cam kết bảo vệ tuyệt đối quyền riêng tư và dữ liệu cá nhân của khách hàng khi trao đổi với trợ lý TRÍ AI.</p>
+          <h2 style="font-size:17px;color:#22d3ee">1. Thông tin được thu thập & mục đích sử dụng</h2>
+          <p>Hệ thống chỉ tiếp nhận các thông tin do khách hàng <strong>tự nguyện cung cấp</strong> (tên xưng hô, số điện thoại, nhu cầu sản phẩm hoặc yêu cầu báo giá) nhằm mục đích duy nhất: liên hệ tư vấn đúng mẫu hàng, lập bảng báo giá và hỗ trợ bảo hành sau bán.</p>
+          <h2 style="font-size:17px;color:#22d3ee">2. Cam kết không chia sẻ cho bên thứ ba</h2>
+          <p>Dữ liệu liên hệ của quý khách được lưu trữ nội bộ an toàn qua kết nối mã hóa HTTPS. Chúng tôi <strong>tuyệt đối không bán, cho thuê hoặc chia sẻ số điện thoại/dữ liệu khách hàng</strong> cho đơn vị quảng cáo hay bên thứ ba không liên quan.</p>
+          <h2 style="font-size:17px;color:#22d3ee">3. Quyền kiểm tra, chỉnh sửa và yêu cầu xóa dữ liệu</h2>
+          <p>Quý khách có toàn quyền yêu cầu xem lại, cập nhật hoặc xóa bỏ thông tin cá nhân đã cung cấp bất kỳ lúc nào bằng cách gọi/nhắn Zalo trực tiếp tới Hotline <strong><a href="tel:${escapeHtml(hotline)}">${escapeHtml(hotline)}</a></strong> hoặc đối chiếu địa điểm chính chủ tại <a href="${OFFICIAL_MAPS_URL}" target="_blank" rel="noopener">Google Maps</a>.</p>
+        </article>`
+    });
+  }
+
+  static async renderTermsHtml() {
+    const { ownerName, hotline } = await this.getPublicCatalogData();
+    return this.wrapLayout({
+      title: `Điều khoản Sử dụng & Chính sách Bảo hành | TRÍ AI – ${ownerName}`,
+      description: `Quy định báo giá minh bạch, xuất hóa đơn VAT, bảo hành chính hãng và đổi trả hàng hóa tại quangnhuttri.com.`,
+      canonicalPath: '/dieu-khoan',
+      bodyHtml: `
+        <article class="card">
+          <span class="badge">CHÍNH SÁCH BÁN HÀNG & BẢO HÀNH</span>
+          <h1 style="font-size:24px;margin:10px 0">Điều khoản Sử dụng & Bảo hành Chính hãng</h1>
+          <h2 style="font-size:17px;color:#22d3ee">1. Minh bạch giá niêm yết & báo giá</h2>
+          <p>Giá sản phẩm hiển thị trên Cột 2 và trong báo giá của TRÍ AI được đối chiếu trực tiếp từ bảng giá phê duyệt. Mọi đơn hàng doanh nghiệp/ngân hàng đều hỗ trợ xuất hóa đơn VAT 10% theo quy định.</p>
+          <h2 style="font-size:17px;color:#22d3ee">2. Chính sách bảo hành & đổi trả</h2>
+          <p>Các dòng máy đếm tiền, thiết bị ngân hàng, điện tử và văn phòng được áp dụng bảo hành chính hãng từ <strong>12 – 36 tháng</strong> tùy model; hỗ trợ đổi mới 1 đổi 1 trong 7 ngày đầu nếu phát sinh lỗi kỹ thuật từ nhà sản xuất.</p>
+          <h2 style="font-size:17px;color:#22d3ee">3. Kênh xác thực & hỗ trợ khiếu nại</h2>
+          <p>Mọi giao dịch chính thức vui lòng liên hệ Hotline/Zalo <strong><a href="tel:${escapeHtml(hotline)}">${escapeHtml(hotline)} (${escapeHtml(ownerName)})</a></strong>, <a href="${OFFICIAL_MAPS_URL}" target="_blank" rel="noopener">Google Maps chính chủ</a> hoặc <a href="${OFFICIAL_YOUTUBE_URL}" target="_blank" rel="noopener">YouTube @giamuacomvn</a>.</p>
+        </article>`
     });
   }
 }
