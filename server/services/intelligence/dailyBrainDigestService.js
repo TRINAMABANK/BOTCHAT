@@ -215,14 +215,15 @@ export class DailyBrainDigestService {
           sourceLabel
         });
         await db.run('DELETE FROM g14_reward_signals WHERE signal_id = ?', [targetCase.id]).catch(() => {});
-        return {
-          success: true,
-          mode: 'PAIN_RULE_SAVED',
-          caseIndex: targetIndex,
-          question: targetCase.question,
-          taughtRule: answerBody,
-          procedureName: proc.procedureName
-        };
+          return {
+            success: true,
+            mode: 'PAIN_RULE_SAVED',
+            caseIndex: targetIndex,
+            question: targetCase.question,
+            taughtRule: answerBody,
+            procedureId: proc.procedureId,
+            procedureName: proc.procedureName
+          };
       }
     }
 
@@ -278,6 +279,7 @@ export class DailyBrainDigestService {
         mode: 'PROCEDURAL_RULE_SAVED',
         question: qTopic,
         taughtRule: aRule,
+        procedureId: proc.procedureId,
         procedureName: proc.procedureName
       };
     }
@@ -340,6 +342,7 @@ export class DailyBrainDigestService {
       mode: 'PROCEDURAL_RULE_SAVED',
       question: finalTrigger,
       taughtRule: finalRule,
+      procedureId: proc.procedureId,
       procedureName: proc.procedureName
     };
   }
@@ -372,14 +375,16 @@ export class DailyBrainDigestService {
     ).catch(() => null);
 
     const nowIso = new Date().toISOString();
+    let finalProcId = existingProc?.procedure_id || null;
     if (!existingProc && memRes?.memoryId) {
+      finalProcId = `proc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       await db.run(
         `INSERT INTO ai_memory_procedures (
           procedure_id, memory_id, procedure_name, trigger_condition, steps_json,
           success_rate, usage_count, is_verified, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, 1.0, 50, 1, ?, ?)`,
         [
-          `proc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          finalProcId,
           memRes.memoryId,
           cleanName,
           triggerCondition,
@@ -395,7 +400,212 @@ export class DailyBrainDigestService {
       ).catch(() => {});
     }
 
-    return { procedureName: cleanName, triggerCondition, ruleText };
+    return { procedureId: finalProcId, procedureName: cleanName, triggerCondition, ruleText };
+  }
+
+  /**
+   * List recent Owner-taught procedural rules (G16) & Telegram-approved FAQs newest-first.
+   */
+  static async listOwnerTaughtItems({ orgId = 'org_default', limit = 10 } = {}) {
+    const [ruleRows, faqRows] = await Promise.all([
+      db.all(
+        `SELECT p.procedure_id, p.memory_id, p.procedure_name, p.trigger_condition, p.steps_json, p.updated_at
+         FROM ai_memory_procedures p
+         LEFT JOIN ai_memories m ON p.memory_id = m.memory_id
+         WHERE p.is_verified = 1 AND p.procedure_name LIKE 'OWNER_TAUGHT_%'
+           AND (m.tenant_id = ? OR m.tenant_id IS NULL OR m.tenant_id = 'org_default')
+         ORDER BY p.updated_at DESC
+         LIMIT ?`,
+        [orgId, limit]
+      ).catch(() => []),
+      db.all(
+        `SELECT id, unanswered_question_id, standard_question, standard_answer, updated_at
+         FROM learning_knowledge_entries
+         WHERE is_active = 1 AND approval_status = 'APPROVED'
+           AND (related_topic LIKE '%Telegram%' OR approved_by LIKE '%Telegram%' OR approved_by LIKE '%Anh Trí%')
+         ORDER BY updated_at DESC
+         LIMIT ?`,
+        [limit]
+      ).catch(() => [])
+    ]);
+
+    const merged = [];
+    for (const r of ruleRows || []) {
+      let answer = '';
+      try {
+        const steps = JSON.parse(r.steps_json || '[]');
+        answer = Array.isArray(steps) && steps[0] ? String(steps[0]) : '';
+      } catch {}
+      merged.push({
+        type: 'RULE',
+        id: r.procedure_id,
+        memoryId: r.memory_id || null,
+        topic: r.trigger_condition || r.procedure_name,
+        answer,
+        updatedAt: r.updated_at || ''
+      });
+    }
+    for (const f of faqRows || []) {
+      merged.push({
+        type: 'FAQ',
+        id: f.id,
+        gapId: f.unanswered_question_id || null,
+        topic: f.standard_question || '',
+        answer: f.standard_answer || '',
+        updatedAt: f.updated_at || ''
+      });
+    }
+
+    merged.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    return merged.slice(0, limit).map((item, idx) => ({ index: idx + 1, ...item }));
+  }
+
+  /**
+   * Format numbered list of recent teachings for `/dsday` / `/luat`.
+   */
+  static async buildTaughtListTelegramHtml({ orgId = 'org_default', limit = 8 } = {}) {
+    const items = await this.listOwnerTaughtItems({ orgId, limit });
+    if (!items.length) {
+      return {
+        textHtml:
+          '📚 <b>DANH SÁCH KIẾN THỨC SẾP ĐÃ DẠY QUA TELEGRAM</b>\n\n' +
+          'Hiện chưa có bài học hoặc quy tắc nào do Sếp dạy từ Telegram ạ.\n' +
+          '💡 Anh có thể nhắn <code>Dạy não: khi khách hỏi ... thì trả lời ...</code> hoặc nói Voice để dạy bất kỳ lúc nào!',
+        inlineKeyboard: []
+      };
+    }
+
+    const lines = items.map((it) => {
+      const badge = it.type === 'FAQ' ? 'Ca khó đã duyệt' : 'Quy tắc G16';
+      const shortAns = it.answer.length > 140 ? `${it.answer.slice(0, 140)}…` : it.answer;
+      return (
+        `<b>${it.index}.</b> [${badge}] 🏷️ <code>${escapeHtml(it.topic)}</code>\n` +
+        `   💡 ${escapeHtml(shortAns)}`
+      );
+    });
+
+    const textHtml =
+      `📚 <b>KIẾN THỨC ANH TRÍ VỪA DẠY (${items.length} mục mới nhất)</b>\n\n` +
+      `${lines.join('\n\n')}\n\n` +
+      `✏️ <b>Sửa lại câu dạy sai:</b>\n<code>/sualuat Số 1: Nội dung trả lời đúng mới</code>\n` +
+      `🗑️ <b>Xóa hẳn bài dạy nhầm:</b>\n<code>/xoaluat Số 1</code>`;
+
+    const quickButtons = items.slice(0, 4).map((it) => ({
+      text: `🗑️ Xóa #${it.index}`,
+      callback_data: `cb:delteach:${it.type === 'FAQ' ? 'F' : 'R'}:${it.id}`.slice(0, 64)
+    }));
+
+    const inlineKeyboard = quickButtons.length ? [quickButtons.slice(0, 2), quickButtons.slice(2, 4)].filter((r) => r.length) : [];
+    return { textHtml, inlineKeyboard };
+  }
+
+  /**
+   * Edit an existing Owner-taught rule or FAQ by 1-based index (from `/dsday`) or explicit ID.
+   */
+  static async updateOwnerTaughtItem({ targetIndex = null, itemType = null, itemId = null, newAnswer = '', orgId = 'org_default', sourceLabel = 'Anh Trí (Telegram)' } = {}) {
+    const cleanAnswer = String(newAnswer || '').trim();
+    if (cleanAnswer.length < 3) {
+      return { success: false, error: 'Nội dung sửa còn quá ngắn. Ví dụ: /sualuat Số 1: Bảo hành 24 tháng tận nơi' };
+    }
+
+    const items = await this.listOwnerTaughtItems({ orgId, limit: 20 });
+    const target = targetIndex != null
+      ? items.find((i) => i.index === Number(targetIndex))
+      : items.find((i) => i.id === itemId && (!itemType || i.type === itemType));
+
+    if (!target) {
+      return { success: false, error: `Không tìm thấy bài đã dạy số ${targetIndex || itemId}. Anh gõ /dsday để xem lại số thứ tự ạ.` };
+    }
+
+    const nowIso = new Date().toISOString();
+    if (target.type === 'FAQ') {
+      await db.run(
+        `UPDATE learning_knowledge_entries
+         SET standard_answer = ?, extracted_content = ?, approved_by = ?, updated_at = ?
+         WHERE id = ?`,
+        [cleanAnswer, cleanAnswer, sourceLabel, nowIso, target.id]
+      );
+    } else {
+      await db.run(
+        `UPDATE ai_memory_procedures
+         SET steps_json = ?, updated_at = ?
+         WHERE procedure_id = ?`,
+        [JSON.stringify([cleanAnswer]), nowIso, target.id]
+      );
+      if (target.memoryId) {
+        await db.run(
+          'UPDATE ai_memories SET content = ?, updated_at = ? WHERE memory_id = ?',
+          [cleanAnswer, nowIso, target.memoryId]
+        ).catch(() => {});
+      }
+    }
+
+    return {
+      success: true,
+      item: target,
+      oldAnswer: target.answer,
+      newAnswer: cleanAnswer
+    };
+  }
+
+  /**
+   * Delete/deactivate an Owner-taught rule or FAQ so Web Chat stops using it immediately.
+   */
+  static async deleteOwnerTaughtItem({ targetIndex = null, itemType = null, itemId = null, orgId = 'org_default' } = {}) {
+    let target = null;
+    if (targetIndex != null) {
+      const items = await this.listOwnerTaughtItems({ orgId, limit: 20 });
+      target = items.find((i) => i.index === Number(targetIndex)) || null;
+    } else if (itemId) {
+      const items = await this.listOwnerTaughtItems({ orgId, limit: 40 });
+      target = items.find((i) => i.id === itemId && (!itemType || i.type === itemType)) || {
+        type: itemType || 'RULE',
+        id: itemId,
+        topic: itemId,
+        answer: ''
+      };
+    }
+
+    if (!target) {
+      return { success: false, error: `Không tìm thấy bài đã dạy số ${targetIndex || itemId}. Anh gõ /dsday để xem lại danh sách ạ.` };
+    }
+
+    const nowIso = new Date().toISOString();
+    if (target.type === 'FAQ') {
+      const row = await db.get('SELECT id, unanswered_question_id, standard_question, standard_answer FROM learning_knowledge_entries WHERE id = ? AND is_active = 1', [target.id]).catch(() => null);
+      if (!row && targetIndex == null) {
+        return { success: false, error: 'Bài học này đã được xóa trước đó rồi ạ.' };
+      }
+      await db.run(
+        `UPDATE learning_knowledge_entries SET is_active = 0, approval_status = 'REJECTED', updated_at = ? WHERE id = ?`,
+        [nowIso, target.id]
+      );
+      if (row?.unanswered_question_id || target.gapId) {
+        await db.run(
+          `UPDATE unanswered_questions SET status = 'NEW', updated_at = ? WHERE id = ?`,
+          [nowIso, row?.unanswered_question_id || target.gapId]
+        ).catch(() => {});
+      }
+      if (!target.topic && row) {
+        target.topic = row.standard_question;
+        target.answer = row.standard_answer;
+      }
+    } else {
+      const row = await db.get('SELECT procedure_id, memory_id, trigger_condition, steps_json FROM ai_memory_procedures WHERE procedure_id = ?', [target.id]).catch(() => null);
+      if (!row && targetIndex == null) {
+        return { success: false, error: 'Quy tắc này đã được xóa trước đó rồi ạ.' };
+      }
+      await db.run('DELETE FROM ai_memory_procedures WHERE procedure_id = ?', [target.id]);
+      if (row?.memory_id || target.memoryId) {
+        await db.run('UPDATE ai_memories SET is_active = 0, updated_at = ? WHERE memory_id = ?', [nowIso, row?.memory_id || target.memoryId]).catch(() => {});
+      }
+      if (!target.topic && row) {
+        target.topic = row.trigger_condition;
+        try { target.answer = JSON.parse(row.steps_json || '[]')[0] || ''; } catch {}
+      }
+    }
+
+    return { success: true, deletedItem: target };
   }
 }
 

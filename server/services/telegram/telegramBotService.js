@@ -337,6 +337,42 @@ export class TelegramBotService {
         return { handled: true, authorized: true, action: 'REMINDER_SNOOZED_15M', reminderId };
       }
 
+      if (data === 'cb:listtaught') {
+        await answerCb({ callbackQueryId: cb.id, text: '📚 Đang mở danh sách đã dạy...' });
+        const listRes = await DailyBrainDigestService.buildTaughtListTelegramHtml({ orgId: 'org_default', limit: 8 });
+        await sendMsg({
+          chatId,
+          textHtml: listRes.textHtml,
+          replyMarkup: listRes.inlineKeyboard?.length ? { inline_keyboard: listRes.inlineKeyboard } : undefined
+        });
+        return { handled: true, authorized: true, action: 'TAUGHT_LIST_SHOWN' };
+      }
+
+      if (data.startsWith('cb:delteach:')) {
+        const parts = data.slice('cb:delteach:'.length).split(':');
+        const typeCode = parts[0];
+        const targetId = parts.slice(1).join(':').trim();
+        const itemType = typeCode === 'F' ? 'FAQ' : 'RULE';
+        const delRes = await DailyBrainDigestService.deleteOwnerTaughtItem({
+          itemType,
+          itemId: targetId,
+          orgId: 'org_default'
+        });
+        if (!delRes.success) {
+          await answerCb({ callbackQueryId: cb.id, text: delRes.error || 'Không xóa được.', showAlert: true });
+          return { handled: true, authorized: true, action: 'DELETE_TAUGHT_FAILED', error: delRes.error };
+        }
+        await answerCb({ callbackQueryId: cb.id, text: '🗑️ Đã xóa bài dạy khỏi bộ nhớ AI!' });
+        await sendMsg({
+          chatId,
+          textHtml:
+            `🗑️ <b>ĐÃ XÓA BÀI HỌC KHỎI NÃO AI!</b>\n\n` +
+            `🏷️ <b>Chủ đề:</b> <code>${escapeTelegramHtml(delRes.deletedItem?.topic || targetId)}</code>\n` +
+            `<i>Từ giờ chatbot trên Web sẽ không dùng nội dung cũ này nữa. Anh có thể dạy lại câu chuẩn mới bất kỳ lúc nào ạ!</i>`
+        });
+        return { handled: true, authorized: true, action: 'TAUGHT_ITEM_DELETED', itemId: targetId, itemType };
+      }
+
       await answerCb({ callbackQueryId: cb.id, text: 'Đã ghi nhận.' });
       return { handled: true, authorized: true, action: 'CALLBACK_NOOP' };
     }
@@ -453,6 +489,16 @@ export class TelegramBotService {
         return { action: 'VOICE_EMPTY_TRANSCRIPT' };
       }
 
+      const mgmtHandled = await this._tryHandleTaughtManagementCommand({
+        text: transcript,
+        chatId,
+        sendMsg,
+        sourceLabel: 'Anh Trí (Telegram Voice)'
+      });
+      if (mgmtHandled) {
+        return { ...mgmtHandled, voiceTranscript: transcript };
+      }
+
       if (DailyBrainDigestService.isTeachingCommand(transcript, isReplyToDigest)) {
         const teachRes = await DailyBrainDigestService.teachFromOwnerInput({
           text: transcript,
@@ -462,7 +508,8 @@ export class TelegramBotService {
         });
         await sendMsg({
           chatId,
-          textHtml: this._formatTeachResultHtml(teachRes, transcript)
+          textHtml: this._formatTeachResultHtml(teachRes, transcript),
+          replyMarkup: this._buildTeachReplyMarkup(teachRes)
         });
         return { action: 'VOICE_BRAIN_TAUGHT', transcript, teachResult: teachRes };
       }
@@ -558,6 +605,104 @@ export class TelegramBotService {
     }
   }
 
+  static _buildTeachReplyMarkup(teachRes) {
+    if (!teachRes?.success) return undefined;
+    const isFaq = teachRes.mode === 'GAP_RESOLVED_AND_APPROVED';
+    const targetId = isFaq ? teachRes.entryId : teachRes.procedureId;
+    if (!targetId) return undefined;
+    const cbData = `cb:delteach:${isFaq ? 'F' : 'R'}:${targetId}`;
+    if (cbData.length > 64) return undefined;
+    return {
+      inline_keyboard: [[
+        { text: '🗑️ Xóa nhầm bài vừa dạy', callback_data: cbData },
+        { text: '📚 DS đã dạy', callback_data: 'cb:listtaught' }
+      ]]
+    };
+  }
+
+  static async _tryHandleTaughtManagementCommand({ text, chatId, sendMsg, sourceLabel = 'Anh Trí (Telegram)' }) {
+    const clean = String(text || '').trim();
+    const lower = clean.toLowerCase();
+
+    // 1. List recently taught rules & resolved FAQs
+    if (
+      lower === '/dsday' || lower.startsWith('/dsday ') ||
+      lower === '/luat' || lower.startsWith('/luat ') ||
+      lower === '/dshoc' ||
+      /^(?:xem\s+)?(?:danh\s+sách|ds)\s+(?:đã\s+dạy|kiến\s+thức|luật|quy\s+tắc)|^anh\s+vừa\s+dạy\s+(?:những\s+)?gì/i.test(clean)
+    ) {
+      const listRes = await DailyBrainDigestService.buildTaughtListTelegramHtml({ orgId: 'org_default', limit: 8 });
+      await sendMsg({
+        chatId,
+        textHtml: listRes.textHtml,
+        replyMarkup: listRes.inlineKeyboard?.length ? { inline_keyboard: listRes.inlineKeyboard } : undefined
+      });
+      return { action: 'TAUGHT_LIST_SHOWN' };
+    }
+
+    // 2. Delete taught item by index: "/xoaluat Số 1", "/xoaluat 1", "/xoa 1", or Voice "xóa luật số 1"
+    const delMatch = clean.match(/^(?:\/(?:xoaluat|xoaloi|xoa|quen)\s*(?:(?:số|so|mục|muc|bài|bai|luật|luat)\s*)?(\d*)|(?:xóa|xoa|quên|quen|hủy|huy)\s+(?:nhầm\s+)?(?:luật|luat|bài|bai|quy\s+tắc|quy\s+tac|câu|cau)\s*(?:(?:số|so|mục|muc)\s*)?(\d+))\s*$/i);
+    if (delMatch) {
+      const numStr = delMatch[1] || delMatch[2] || '';
+      if (!numStr) {
+        const listRes = await DailyBrainDigestService.buildTaughtListTelegramHtml({ orgId: 'org_default', limit: 8 });
+        await sendMsg({
+          chatId,
+          textHtml: `Anh chọn số thứ tự cần xóa (ví dụ <code>/xoaluat Số 1</code>) hoặc bấm nút xóa bên dưới:\n\n${listRes.textHtml}`,
+          replyMarkup: listRes.inlineKeyboard?.length ? { inline_keyboard: listRes.inlineKeyboard } : undefined
+        });
+        return { action: 'TAUGHT_LIST_FOR_DELETE' };
+      }
+
+      const targetIndex = parseInt(numStr, 10);
+      const delRes = await DailyBrainDigestService.deleteOwnerTaughtItem({ targetIndex, orgId: 'org_default' });
+      if (!delRes.success) {
+        await sendMsg({ chatId, textHtml: `⚠️ ${escapeTelegramHtml(delRes.error)}` });
+        return { action: 'TAUGHT_DELETE_FAILED', targetIndex };
+      }
+
+      await sendMsg({
+        chatId,
+        textHtml:
+          `🗑️ <b>ĐÃ XÓA BÀI DẠY SỐ ${targetIndex} KHỎI NÃO AI!</b>\n\n` +
+          `🏷️ <b>Chủ đề:</b> <code>${escapeTelegramHtml(delRes.deletedItem.topic)}</code>\n` +
+          `❌ <b>Nội dung cũ đã gỡ:</b> <i>${escapeTelegramHtml(delRes.deletedItem.answer)}</i>\n\n` +
+          `Từ giờ chatbot trên Web không còn dùng nội dung cũ này nữa ạ. Anh có thể nhắn <code>Dạy não: ...</code> để dạy lại câu chuẩn mới nhé!`
+      });
+      return { action: 'TAUGHT_ITEM_DELETED', targetIndex, deletedItem: delRes.deletedItem };
+    }
+
+    // 3. Edit taught item by index: "/sualuat Số 1: ..." or Voice "sửa luật số 1 là ..."
+    const editMatch = clean.match(/^(?:\/(?:sualuat|sualoi|sua)\s*(?:(?:số|so|mục|muc|bài|bai|luật|luat)\s*)?(\d+)\s*[:.\-\s]\s*(.+)|(?:sửa|sua)\s+(?:lại\s+)?(?:luật|luat|bài|bai|câu\s+trả\s+lời|cau\s+tra\s+loi|quy\s+tắc|quy\s+tac|mục|muc)\s*(?:(?:số|so)\s*)?(\d+)\s*(?::|là|la|thành|thanh|-)\s*(.+))$/i);
+    if (editMatch) {
+      const targetIndex = parseInt(editMatch[1] || editMatch[3], 10);
+      const newAnswer = String(editMatch[2] || editMatch[4] || '').trim();
+      const updRes = await DailyBrainDigestService.updateOwnerTaughtItem({
+        targetIndex,
+        newAnswer,
+        orgId: 'org_default',
+        sourceLabel
+      });
+      if (!updRes.success) {
+        await sendMsg({ chatId, textHtml: `⚠️ ${escapeTelegramHtml(updRes.error)}` });
+        return { action: 'TAUGHT_UPDATE_FAILED', targetIndex };
+      }
+
+      await sendMsg({
+        chatId,
+        textHtml:
+          `✏️ <b>ĐÃ CẬP NHẬT LẠI BÀI HỌC SỐ ${targetIndex}!</b>\n\n` +
+          `🏷️ <b>Chủ đề:</b> <code>${escapeTelegramHtml(updRes.item.topic)}</code>\n` +
+          `❌ <b>Cũ:</b> <i>${escapeTelegramHtml(updRes.oldAnswer)}</i>\n` +
+          `✅ <b>Mới đang áp dụng:</b> ${escapeTelegramHtml(updRes.newAnswer)}\n\n` +
+          `<i>Chatbot trên Web sẽ dùng ngay nội dung mới này ạ!</i>`
+      });
+      return { action: 'TAUGHT_ITEM_UPDATED', targetIndex, updatedItem: updRes.item };
+    }
+
+    return null;
+  }
+
   static _formatTeachResultHtml(teachRes, voiceTranscript = null) {
     if (!teachRes?.success) {
       return `⚠️ ${escapeTelegramHtml(teachRes?.error || 'Chưa lưu được bài học mới.')}`;
@@ -591,6 +736,7 @@ export class TelegramBotService {
           'Anh có thể <b>nhắn chữ</b>, <b>gửi ghi âm (Voice)</b> hoặc <b>gửi Ảnh / PDF</b> thẳng vào đây:\n' +
           '• <b>/cakho</b> — Xem các câu hỏi bị vấp / 👎 cần Sếp dạy (tự báo mỗi sáng 08:00)\n' +
           '• <b>/day Số 1: ...</b> hoặc <b>Dạy não: từ nay...</b> — Cấy kiến thức mới vào não ngay lập tức\n' +
+          '• <b>/dsday</b> · <b>/sualuat Số 1: ...</b> · <b>/xoaluat Số 1</b> — Xem, sửa đè hoặc xóa bài lỡ dạy sai\n' +
           '• <b>/lich</b> — Xem lịch hẹn & việc cần làm (đồng bộ Admin)\n' +
           '• <b>/nhac 15 phút nữa gọi anh Nam</b> — Tạo lịch nhắc (lưu Admin & tới giờ tự ting-ting về Telegram)\n' +
           '• <b>/xong 1</b> — Đánh dấu xong việc số 1 trong danh sách\n' +
@@ -607,6 +753,16 @@ export class TelegramBotService {
       return { action: 'DIFFICULT_CASES_SHOWN' };
     }
 
+    const mgmtHandled = await this._tryHandleTaughtManagementCommand({
+      text,
+      chatId,
+      sendMsg,
+      sourceLabel: 'Anh Trí (Telegram Chat)'
+    });
+    if (mgmtHandled) {
+      return mgmtHandled;
+    }
+
     if (DailyBrainDigestService.isTeachingCommand(text, isReplyToDigest)) {
       const teachRes = await DailyBrainDigestService.teachFromOwnerInput({
         text,
@@ -614,7 +770,11 @@ export class TelegramBotService {
         sourceLabel: 'Anh Trí (Telegram Chat)',
         isReplyToDigest
       });
-      await sendMsg({ chatId, textHtml: this._formatTeachResultHtml(teachRes) });
+      await sendMsg({
+        chatId,
+        textHtml: this._formatTeachResultHtml(teachRes),
+        replyMarkup: this._buildTeachReplyMarkup(teachRes)
+      });
       return { action: 'TEXT_BRAIN_TAUGHT', teachResult: teachRes };
     }
 

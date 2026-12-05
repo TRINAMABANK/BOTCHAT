@@ -187,6 +187,134 @@ await runTest('4. Telegram Owner Photo & PDF upload route to G15/G26 and enrich 
   assert.strictEqual(pdfRes.action, 'OWNER_PDF_INSPECTED');
 });
 
+await runTest('5. Owner can list (/dsday), edit (/sualuat + Voice), and delete (/xoaluat + inline button) mistaught rules', async () => {
+  const sent = [];
+  const cbReplies = [];
+  const sendMessage = async (p) => { sent.push(p); return { ok: true }; };
+  const answerCallbackQuery = async (p) => { cbReplies.push(p); };
+
+  // A. Teach a mistaught procedural rule via text
+  const teachRes = await TelegramBotService.handleIncomingUpdate(
+    {
+      update_id: 910006,
+      message: {
+        chat: { id: 5162745582 },
+        from: { id: 5162745582 },
+        text: 'Dạy não: khi khách hỏi máy kiểm giả uv xyz thì trả lời sai bảo hành 1 tháng'
+      }
+    },
+    { sendMessage, sendChatAction: async () => {} }
+  );
+  assert.strictEqual(teachRes.action, 'TEXT_BRAIN_TAUGHT');
+  const firstMsg = sent[sent.length - 1];
+  const cbBtn = firstMsg.replyMarkup?.inline_keyboard?.[0]?.[0]?.callback_data || '';
+  assert.ok(cbBtn.startsWith('cb:delteach:R:'), `expected inline undo callback, got ${cbBtn}`);
+
+  // B. List taught items (/dsday) -> newest item is #1
+  const listRes = await TelegramBotService.handleIncomingUpdate(
+    {
+      update_id: 910007,
+      message: { chat: { id: 5162745582 }, from: { id: 5162745582 }, text: '/dsday' }
+    },
+    { sendMessage, sendChatAction: async () => {} }
+  );
+  assert.strictEqual(listRes.action, 'TAUGHT_LIST_SHOWN');
+  assert.ok(sent[sent.length - 1].textHtml.includes('1 tháng'));
+
+  // C. Fix via /sualuat Số 1: ...
+  const editRes = await TelegramBotService.handleIncomingUpdate(
+    {
+      update_id: 910008,
+      message: {
+        chat: { id: 5162745582 },
+        from: { id: 5162745582 },
+        text: '/sualuat Số 1: Máy kiểm giả UV XYZ bảo hành chuẩn 24 tháng tận nơi'
+      }
+    },
+    { sendMessage, sendChatAction: async () => {} }
+  );
+  assert.strictEqual(editRes.action, 'TAUGHT_ITEM_UPDATED');
+  const recalledAfterEdit = await G16CollectiveEngine.matchOwnerTaughtAdvice('cho hỏi máy kiểm giả uv xyz bảo hành sao', 'org_default');
+  assert.ok(recalledAfterEdit && recalledAfterEdit.includes('24 tháng'), `expected updated 24 tháng rule, got ${recalledAfterEdit}`);
+
+  // D. Also verify Voice edit works ("Sửa luật số 1 là ...") before deleting via inline callback button
+  const voiceEditRes = await TelegramBotService.handleIncomingUpdate(
+    {
+      update_id: 910009,
+      message: {
+        chat: { id: 5162745582 },
+        from: { id: 5162745582 },
+        voice: { file_id: 'voice_edit_1', mime_type: 'audio/ogg' }
+      }
+    },
+    {
+      downloadFile: async () => ({ buffer: Buffer.from('OggS'), filePath: 'v.ogg' }),
+      inspectAudio: async () => ({ transcript: 'Sửa luật số 1 là Máy kiểm giả UV XYZ bảo hành 36 tháng' }),
+      sendMessage,
+      sendChatAction: async () => {}
+    }
+  );
+  assert.strictEqual(voiceEditRes.action, 'TAUGHT_ITEM_UPDATED');
+  const recalledVoiceEdit = await G16CollectiveEngine.matchOwnerTaughtAdvice('máy kiểm giả uv xyz', 'org_default');
+  assert.ok(recalledVoiceEdit && recalledVoiceEdit.includes('36 tháng'));
+
+  // E. Delete via inline callback button (`cb:delteach:R:...`) -> rule immediately gone from Web recall
+  const cbDelRes = await TelegramBotService.handleIncomingUpdate(
+    {
+      update_id: 910010,
+      callback_query: {
+        id: 'cb_del_1',
+        from: { id: 5162745582 },
+        message: { chat: { id: 5162745582 } },
+        data: cbBtn
+      }
+    },
+    { sendMessage, answerCallbackQuery }
+  );
+  assert.strictEqual(cbDelRes.action, 'TAUGHT_ITEM_DELETED');
+  const recalledAfterDelete = await G16CollectiveEngine.matchOwnerTaughtAdvice('máy kiểm giả uv xyz', 'org_default');
+  assert.strictEqual(recalledAfterDelete, null, 'deleted rule must no longer recall');
+});
+
+await runTest('6. /xoaluat Số 1 deletes resolved FAQ and re-opens gap for re-teaching', async () => {
+  const sent = [];
+  const sendMessage = async (p) => { sent.push(p); return { ok: true }; };
+  const gapId = `gap_reopen_${Date.now()}`;
+  await db.run(
+    `INSERT INTO unanswered_questions (id, conversation_id, question, failure_reason, status, priority, hit_count, created_at, updated_at)
+     VALUES (?, 'conv_reopen', 'máy tách tiền ABC giá bao nhiêu?', 'PRODUCT_NOT_FOUND', 'NEW', 'HIGH', 1, datetime('now'), datetime('now'))`,
+    [gapId]
+  );
+
+  try {
+    // Teach #1 case wrong
+    const t1 = await DailyBrainDigestService.teachFromOwnerInput({
+      text: '/day Số 1: Giá nhầm 99 triệu',
+      orgId: 'org_default',
+      sourceLabel: 'Anh Trí (Telegram Chat)'
+    });
+    assert.strictEqual(t1.mode, 'GAP_RESOLVED_AND_APPROVED');
+
+    // Delete via /xoaluat Số 1
+    const d1 = await TelegramBotService.handleIncomingUpdate(
+      {
+        update_id: 910011,
+        message: { chat: { id: 5162745582 }, from: { id: 5162745582 }, text: '/xoaluat Số 1' }
+      },
+      { sendMessage, sendChatAction: async () => {} }
+    );
+    assert.strictEqual(d1.action, 'TAUGHT_ITEM_DELETED');
+
+    const gapRow = await db.get('SELECT status FROM unanswered_questions WHERE id = ?', [gapId]);
+    assert.strictEqual(gapRow?.status, 'NEW', 'deleted FAQ must reopen unanswered question to NEW so owner can re-teach');
+    const entryRow = await db.get('SELECT is_active, approval_status FROM learning_knowledge_entries WHERE id = ?', [t1.entryId]);
+    assert.strictEqual(Number(entryRow?.is_active), 0);
+  } finally {
+    await db.run('DELETE FROM learning_knowledge_entries WHERE unanswered_question_id = ?', [gapId]).catch(() => {});
+    await db.run('DELETE FROM unanswered_questions WHERE id = ?', [gapId]).catch(() => {});
+  }
+});
+
 console.log(`\n=== MỤC 1 + MỤC 2 TELEGRAM DIGEST & VOICE/MEDIA SUITE: ${passed}/${total} PASSED ===`);
 if (passed !== total) process.exit(1);
 process.exit(0);
