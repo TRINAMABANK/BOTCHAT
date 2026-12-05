@@ -475,7 +475,7 @@ function cleanTargetProductPhrase(rawText) {
     s = s.replace(/^(?:cái|chiếc|mẫu|loại|dòng|con|bộ)\s+/i, '');
   }
   s = s.replace(/\s+(?:tầm\s+giá|tầm|khoảng|dưới|trên|với\s+ngân\s+sách|ngân\s+sách)\s*(?:tầm|khoảng)?\s*\d+(?:[.,]\d+)?\s*(?:triệu|tr|củ|k|nghìn)?[?!.,;]*$/i, '');
-  s = s.replace(/\s+(?:bảo\s+hành\s+bao\s+lâu|có\s+bảo\s+hành\s+không|bảo\s+hành\s+mấy\s+năm|bảo\s+hành\s+mấy\s+tháng|bảo\s+hành\s+như\s+thế\s+nào|bảo\s+hành|đổi\s+trả|giao\s+hàng|phí\s+ship|vận\s+chuyển)[?!.,;]*$/i, '');
+  s = s.replace(/\s+(?:bảo\s+hành\s+bao\s+lâu|có\s+bảo\s+hành\s+không|bảo\s+hành\s+mấy\s+năm|bảo\s+hành\s+mấy\s+tháng|bảo\s+hành\s+như\s+thế\s+nào|bảo\s+hành|đổi\s+trả|giao\s+hàng|phí\s+ship|vận\s+chuyển|có\s+xuất\s+hóa\s+đơn(?:\s+vat|\s+đỏ)?(?:\s+không)?|xuất\s+hóa\s+đơn(?:\s+vat|\s+đỏ)?|hóa\s+đơn\s+vat|hóa\s+đơn\s+đỏ)[?!.,;]*$/i, '');
   s = s.replace(/\s+(?:vậy\s+shop|vậy\s+ad|vậy\s+em|vậy\s+bạn|hả\s+shop|hả\s+em|shop\s+ơi|em\s+ơi)[?!.,;]*$/i, '');
   s = s.replace(/\s+(?:thì\s+có\s+không|thi\s+co\s+khong|thì\s+có|thi\s+co|có\s+không|co\s+khong|giá\s+bao\s+nhiêu|nhiêu\s+tiền|bao\s+nhiêu\s+tiền|bao\s+nhiêu|hết\s+bao\s+nhiêu|không\s+ạ|không|hông|ko|k|vậy|thế|nhỉ|nè|nhé|nha|ạ|ơi|mà|ma|đấy|day|đó|do|hả|ha)[?!.,;]*$/i, '');
   s = s.replace(/[?!.,;]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2653,9 +2653,9 @@ export class SalesEngine {
     const isFirstCustomerTurn = userMsgCount <= 1 || (userMsgCount <= 2 && history.some(h => h.sender_type === 'user' && isGreetingMessage(removeVietnameseTones(h.content))));
 
     // Khi khách xuất phát lần đầu và chỉ nhắn 1 đến 3 từ ngắn (ví dụ: 'nguyên', 'nam', 'tủ lạnh' chưa có trong kho):
-    // Nếu là sản phẩm CÓ SẴN Tier 1 rõ ràng (như 'tivi', 'laptop', 'máy in') thì tư vấn & mở Cột 2 ngay; chỉ hỏi lại khi chưa rõ hoặc không có trong kho.
+    // Nếu là sản phẩm CÓ SẴN rõ ràng trong kho (Tier 1 hoặc Tier 2 >= 80%, như 'tivi', 'ThinkPad T14', 'laptop') thì tư vấn & mở Cột 2 ngay; chỉ hỏi lại khi chưa rõ hoặc không có trong kho.
     const isMatchedCatalogProductTerm = Boolean(
-      productMatch?.tier === 1 &&
+      productMatch?.tier <= 2 &&
       productMatch?.topProduct &&
       productMatch?.similarity >= 80 &&
       isProductOrDeviceTerm(rawCleanWords.join(' '))
@@ -2842,7 +2842,10 @@ CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - TÌNH HUỐNG 1 (Độ kh
           const top = productMatch.topProduct;
           const isConsultative = isConsultativeBudgetOrCategoryQuery(normMessage, coreQuery);
           const missingName = productMatch.missingProductQuery || (!isConsultative && coreQuery ? formatMissingProductName(coreQuery, conversationContextField) : null);
-          if (missingName && missingName !== top.name) {
+          const topNorm = removeVietnameseTones(top.name || '').toLowerCase();
+          const cleanMissingNorm = removeVietnameseTones(missingName || '').toLowerCase();
+          const queryInTop = Boolean(cleanMissingNorm && cleanMissingNorm.split(/\s+/).filter(Boolean).every((tok) => topNorm.includes(tok)));
+          if (missingName && missingName !== top.name && !queryInTop) {
             dynamicMatchDirective = `
 CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - TÌNH HUỐNG 2 (Độ khớp ${productMatch.similarity}% từ 80% đến dưới 90%):
 - Khách đang hỏi sản phẩm: "${missingName}" (sản phẩm này hiện CHƯA TÌM THẤY trong dữ liệu của shop).
@@ -3446,6 +3449,13 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
       recommendedField,
       recommendedProduct: recommendedProduct || productMatch?.topProduct || productMatch?.relatedProduct || null,
       products: enrichedProducts,
+      productMatch: {
+        tier: productMatch.tier,
+        similarity: productMatch.similarity,
+        topProduct: productMatch.topProduct || null,
+        rankedProducts: (productMatch.rankedProducts || []).slice(0, 6),
+        missingProductQuery: missingProductQuery || null
+      },
       botState: leadCreated ? 'success' : 'speaking',
       stage: isMissingOrCollectingPhone ? 'COLLECTING_PHONE' : (leadCreated ? 'LEAD_CAPTURED' : 'IDLE'),
       actionType: effectiveActionType,
@@ -3980,6 +3990,12 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
         return `${politeAskBanner}Dạ, **${target.name}** có chế độ bảo hành chính hãng là: **${warranty}**.\n\n${capRef} cần tìm hiểu thêm thông tin nào về sản phẩm này không ạ?`;
       }
       return `${politeAskBanner}Dạ, các sản phẩm máy móc, thiết bị bên tôi đều được bảo hành chính hãng từ 12 - 36 tháng; riêng các sản phẩm trà, đồ uống, thực phẩm thì cam kết 100% chính hãng, Date mới và hỗ trợ đổi trả 7 ngày nếu lỗi từ NSX. ${capRef} đang quan tâm mẫu nào để tôi gửi thông tin cụ thể ạ?`;
+    }
+
+    if (normMessage.includes('hoa don') || hasWordMatch(normMessage, 'vat')) {
+      const target = matchedFromText[0] || conversationActiveProduct || selectedProduct;
+      const targetLine = target ? ` cho **${target.name}** (${formatPrice(target)})` : '';
+      return `${politeAskBanner}Dạ có ạ! Bên em hỗ trợ **xuất đầy đủ hóa đơn điện tử VAT 10%** hợp lệ${targetLine} theo thông tin công ty hoặc cá nhân.\n\n${capRef} đang cần xuất hóa đơn cho mẫu nào hoặc số lượng bao nhiêu để em lập báo giá chi tiết kèm VAT ngay ạ?`;
     }
 
     if (normMessage.includes('con hang') || normMessage.includes('ton kho') || normMessage.includes('giao hang') || hasWordMatch(normMessage, 'ship') || normMessage.includes('bao lau nhan')) {

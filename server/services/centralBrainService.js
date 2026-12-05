@@ -2697,7 +2697,7 @@ Nguyên tắc:
         message: cleanTurnMsg,
         aiResponse: finalRes.reply || '',
         intentResult,
-        productMatch: salesResult.productMatch || null,
+        productMatch: salesResult.productMatch || (salesResult.recommendedProduct ? { tier: salesResult.revealCatalog ? 1 : 2, topProduct: salesResult.recommendedProduct, rankedProducts: salesResult.products || [] } : null),
         disambiguation: null,
         stage: finalRes.stage,
         toolsUsed,
