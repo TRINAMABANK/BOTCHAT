@@ -283,19 +283,15 @@ export class QuotationService {
     const validDateFormatted = new Date(validUntil).toLocaleDateString('vi-VN');
     const nowFormatted = new Date().toLocaleDateString('vi-VN');
 
-    let md = `\n### 📋 BẢNG BÁO GIÁ SẢN PHẨM & THIẾT BỊ\n`;
-    md += `**Mã Báo Giá:** \`${quoteCode}\` | **Ngày lập:** ${nowFormatted}\n`;
-    md += `**Kính gửi:** ${customerName}${customerCompany ? ` - ${customerCompany}` : ''}${customerPhone ? ` (${customerPhone})` : ''}\n`;
-    md += `**Hiệu lực báo giá:** 07 ngày (đến hết ngày ${validDateFormatted})\n\n`;
-
-    md += `| STT | Tên Sản Phẩm | Mã Hàng (SKU) | ĐVT | SL | Đơn Giá (VNĐ) | Thành Tiền (VNĐ) | Tình Trạng Giá |\n`;
-    md += `| :---: | :--- | :---: | :---: | :---: | ---: | ---: | :---: |\n`;
+    let md = `\n📋 **BẢNG BÁO GIÁ SẢN PHẨM & THIẾT BỊ**\n`;
+    md += `- **Mã Báo Giá:** \`${quoteCode}\` | **Ngày lập:** ${nowFormatted}\n`;
+    md += `- **Kính gửi:** ${customerName}${customerCompany ? ` - ${customerCompany}` : ''}${customerPhone ? ` (${customerPhone})` : ''}\n`;
+    md += `- **Hiệu lực báo giá:** 07 ngày (đến hết ngày ${validDateFormatted})\n\n`;
 
     lineItems.forEach((it, idx) => {
-      const priceBadge = it.price_type === 'SUPPLIER_VERIFIED' ? 'Đã xác nhận' : 'Tham khảo web';
       const unitPriceStr = Number(it.unit_price).toLocaleString('vi-VN');
       const totalPriceStr = Number(it.total_price).toLocaleString('vi-VN');
-      md += `| ${idx + 1} | **${it.product_name}**${it.specs_snippet ? `<br><small>_${it.specs_snippet}_</small>` : ''} | \`${it.sku || 'N/A'}\` | ${it.unit} | ${it.quantity} | ${unitPriceStr} | **${totalPriceStr}** | ${priceBadge} |\n`;
+      md += `${lineItems.length > 1 ? `${idx + 1}. ` : '- '}**${it.product_name}**${it.sku ? ` (\`${it.sku}\`)` : ''} × ${it.quantity} ${it.unit} — Đơn giá: ${unitPriceStr} VNĐ | Thành tiền: **${totalPriceStr} VNĐ**\n`;
     });
 
     md += `\n`;

@@ -2111,7 +2111,7 @@ export class CentralBrainService {
         quantity: qty,
         customerInfo,
         conversationId,
-        selectedProduct: selectedProduct || context?.activeProductContext || null,
+        selectedProduct: selectedProduct || null,
         db
       });
 

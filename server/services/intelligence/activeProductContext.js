@@ -267,11 +267,11 @@ export class ActiveProductContext {
       if (num > 0) return Math.round(num * 1000000);
     }
 
-    // Pattern 3: Thousands (500k, 500.000)
+    // Pattern 3: Thousands (50k, 500k) — ignore display resolutions like 2K, 4K, 8K (< 10)
     const kMatch = text.match(/\b([0-9]+)\s*k\b/i);
     if (kMatch) {
       const num = parseInt(kMatch[1], 10);
-      if (num > 0) return num * 1000;
+      if (num >= 10) return num * 1000;
     }
 
     return null;
@@ -473,16 +473,19 @@ export class ActiveProductContext {
 
     // 2. If explicit product passed from UI (selectedProduct)
     if (selectedProduct && (selectedProduct.name || selectedProduct.active_product_name)) {
-      const updated = this.setActiveProduct(conversationId, {
-        id: selectedProduct.id,
-        name: selectedProduct.name || selectedProduct.active_product_name,
-        price: selectedProduct.price || selectedProduct.salePrice || selectedProduct.active_product_price,
-        configuration: selectedProduct.configuration || selectedProduct.specs || selectedProduct.specs_snippet,
-        sku: selectedProduct.sku,
-        unit: selectedProduct.unit,
-        contextSource: 'card'
-      });
-      return this._validateProductForQuotation(updated, requestedQuantity);
+      const selPrice = parseFloat(selectedProduct.price || selectedProduct.salePrice || selectedProduct.active_product_price || 0);
+      if (selPrice > 0) {
+        const updated = this.setActiveProduct(conversationId, {
+          id: selectedProduct.id || selectedProduct.active_product_id,
+          name: selectedProduct.name || selectedProduct.active_product_name,
+          price: selPrice,
+          configuration: selectedProduct.configuration || selectedProduct.specs || selectedProduct.specs_snippet,
+          sku: selectedProduct.sku,
+          unit: selectedProduct.unit,
+          contextSource: selectedProduct.context_source || 'card'
+        });
+        return this._validateProductForQuotation(updated, requestedQuantity);
+      }
     }
 
     // 3. Check existing in-memory ActiveProductContext first
