@@ -911,6 +911,9 @@ export function calculateProductSimilarity(cleanNormMsg, product, coreQuery = ''
     if (coreWords.length >= 3 || (coreWords.length >= 2 && coreTrim.length >= normProdName.length * 0.45)) {
       return 95;
     }
+    if (queryInchMatch && /^\d+(?:\.\d+)?\s*(?:inch|in)$/i.test(coreTrim)) {
+      return 93;
+    }
     if (coreWords.length >= 2) {
       return 85;
     }
@@ -1061,6 +1064,14 @@ export function calculateProductSimilarity(cleanNormMsg, product, coreQuery = ''
     if (brandMatch) return 95;
     if (brandMismatch) return 75;
     return 92;
+  }
+
+  // Khớp chính xác kích thước inch khi khách hỏi trực tiếp hoặc hỏi nối (vd: "loại 75 inch")
+  if (queryInchMatch && !brandMismatch) {
+    const nonSpecWords = queryTokens.filter((t) => !['loai', 'dong', 'mau', 'chiec', 'cai', 'co', 'ban', 'xem', 'lay', 'chon'].includes(t) && !/^\d+(?:\.\d+)?$/.test(t));
+    if (nonSpecWords.length === 0 || nonSpecWords.every((t) => normProdName.includes(t) || normField.includes(t))) {
+      return 93;
+    }
   }
 
   // Trà cao cấp (dùng word boundary \btra\b để tránh từ tiếng Anh như 'Ultra')
