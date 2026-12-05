@@ -9,6 +9,7 @@ import MobileDrawer from './components/MobileDrawer';
 import ProductDetailModal from './components/ProductDetailModal';
 import GuideModal from './components/GuideModal';
 import ReminderNotificationModal from './components/ReminderNotificationModal';
+import VoiceAssistantModal from './components/VoiceAssistantModal';
 import {
   HelpCircle,
   PhoneCall,
@@ -109,6 +110,52 @@ export const App = () => {
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [unreadLeadsCount, setUnreadLeadsCount] = useState(0);
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [isVoiceAssistantOpen, setIsVoiceAssistantOpen] = useState(false);
+
+  const verifyAdminSession = async () => {
+    try {
+      const token =
+        sessionStorage.getItem('triai_admin_token') ||
+        localStorage.getItem('triai_admin_token') ||
+        localStorage.getItem('ownerToken') ||
+        localStorage.getItem('token') ||
+        '';
+      if (!token) {
+        setIsAdminAuthenticated(false);
+        return false;
+      }
+      const res = await fetch('/api/voice-assistant/status', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const ok = res.ok;
+      setIsAdminAuthenticated(ok);
+      if (!ok) {
+        setIsVoiceAssistantOpen(false);
+      }
+      return ok;
+    } catch {
+      setIsAdminAuthenticated(false);
+      return false;
+    }
+  };
+
+  useEffect(() => {
+    verifyAdminSession();
+  }, []);
+
+  const handleOpenVoiceAssistant = async () => {
+    stopSpeaking();
+    try {
+      recognizerRef.current?.abort();
+    } catch {}
+    const ok = await verifyAdminSession();
+    if (!ok) {
+      setIsLoginModalOpen(true);
+      return;
+    }
+    setIsVoiceAssistantOpen(true);
+  };
 
   // Thư ký riêng: Trạng thái Thông báo Nhắc việc (Nút Nhắc việc)
   const [isReminderModalOpen, setIsReminderModalOpen] = useState(false);
@@ -980,7 +1027,8 @@ export const App = () => {
               onStopSpeaking={handleStopSpeaking}
               onQuickPrompt={(prompt) => handleSendMessage(prompt, selectedProduct, null)}
               onResetChat={handleResetChat}
-              isAdmin={Boolean(typeof window !== 'undefined' && sessionStorage.getItem('triai_admin_token'))}
+              isAdmin={isAdminAuthenticated}
+              onOpenVoiceAssistant={handleOpenVoiceAssistant}
               onAdminFeedback={async (msg, isPositive) => {
                 const token = sessionStorage.getItem('triai_admin_token');
                 if (!token) return;
@@ -1042,6 +1090,8 @@ export const App = () => {
           onDismissVoiceAlert={() => setVoiceAlert(null)}
           orderStep={orderStep}
           focusTick={inputFocusTick}
+          isAdmin={isAdminAuthenticated}
+          onOpenVoiceAssistant={handleOpenVoiceAssistant}
         />
 
         {/* Micro Trust & Transparency Footer (siêu nhỏ, gọn cho SEO/Google Bot & người dùng) */}
@@ -1141,12 +1191,65 @@ export const App = () => {
           setIsDashboardOpen(false);
           setInputFocusTick((t) => t + 1);
         }}
+        onLogout={() => {
+          setIsAdminAuthenticated(false);
+          setIsVoiceAssistantOpen(false);
+        }}
         onRefreshData={() => {
           fetchSettings();
           fetchProducts();
           fetchStats();
         }}
       />
+
+      {/* Voice Assistant 1.0 Modal (Admin-Only Full-Duplex Voice Conversation) */}
+      {isAdminAuthenticated && (
+        <VoiceAssistantModal
+          isOpen={isVoiceAssistantOpen}
+          onClose={() => {
+            setIsVoiceAssistantOpen(false);
+            setInputFocusTick((t) => t + 1);
+          }}
+          conversationId={conversationId}
+          selectedProduct={selectedProduct}
+          onUnauthorized={() => {
+            setIsAdminAuthenticated(false);
+            setIsVoiceAssistantOpen(false);
+            setIsLoginModalOpen(true);
+          }}
+          onTurnComplete={({ transcript, reply, conversationId: nextConvId, recommendedProduct, recommendedField, revealCatalog }) => {
+            if (nextConvId && !conversationId) {
+              setConversationId(nextConvId);
+            }
+            const nowIso = new Date().toISOString();
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `msg_va_u_${Date.now()}`,
+                senderType: 'user',
+                content: transcript,
+                createdAt: nowIso
+              },
+              {
+                id: `msg_va_a_${Date.now() + 1}`,
+                senderType: 'assistant',
+                content: reply,
+                metadata: {
+                  recommendedProduct: recommendedProduct || null,
+                  viaVoiceAssistant: true
+                },
+                createdAt: nowIso
+              }
+            ]);
+            if (recommendedProduct) setSelectedProduct(recommendedProduct);
+            if (recommendedField) {
+              setActiveCatalogField(recommendedField);
+              setFieldSyncTick((t) => t + 1);
+            }
+            if (revealCatalog) setIsCatalogRevealed(true);
+          }}
+        />
+      )}
 
       {/* Admin Login Modal (Yêu cầu mật khẩu khi bấm vào Quản trị chủ nhân / Tài khoản) */}
       <AdminLoginModal
@@ -1156,6 +1259,7 @@ export const App = () => {
           setInputFocusTick((t) => t + 1);
         }}
         onSuccess={() => {
+          verifyAdminSession();
           setIsLoginModalOpen(false);
           setIsDashboardOpen(true);
         }}

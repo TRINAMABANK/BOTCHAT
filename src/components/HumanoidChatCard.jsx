@@ -7,7 +7,8 @@ import {
   Volume2,
   VolumeX,
   FastForward,
-  Square
+  Square,
+  Radio
 } from 'lucide-react';
 import AudioWaveform from './AudioWaveform';
 
@@ -83,7 +84,8 @@ export const HumanoidChatCard = ({
   onTriggerAction,
   onViewProductDetail,
   isAdmin = false,
-  onAdminFeedback
+  onAdminFeedback,
+  onOpenVoiceAssistant
 }) => {
   const scrollRef = useRef(null);
   const latestMsgRef = useRef(null);
@@ -272,6 +274,18 @@ export const HumanoidChatCard = ({
               >
                 <VolumeX size={12} />
                 <span>Dừng đọc</span>
+              </button>
+            )}
+
+            {isAdmin && onOpenVoiceAssistant && (
+              <button
+                type="button"
+                onClick={onOpenVoiceAssistant}
+                className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-gradient-to-r from-emerald-500/25 via-cyan-500/25 to-sky-500/25 hover:from-emerald-500/40 hover:to-cyan-500/40 text-emerald-200 border border-emerald-400/70 shadow-[0_0_14px_rgba(16,185,129,0.35)] transition-all cursor-pointer"
+                title="Voice Assistant 1.0 – Đàm thoại trực tiếp với Bộ Não TRÍ AI (Chỉ dành cho Admin)"
+              >
+                <Radio size={13} className="text-emerald-300 animate-pulse flex-shrink-0" />
+                <span>Đàm thoại</span>
               </button>
             )}
 

@@ -18,6 +18,7 @@ import evolutionRoutes from './routes/evolutionRoutes.js';
 import autonomyRoutes from './routes/autonomyRoutes.js';
 import omnichannelRoutes from './routes/omnichannelRoutes.js';
 import telegramRoutes from './routes/telegramRoutes.js';
+import voiceAssistantRoutes from './routes/voiceAssistantRoutes.js';
 import { SmartSchedulerDaemon } from './services/assistant/smartSchedulerDaemon.js';
 const SalesEngine = SalesEngineAdapter;
 import { testGeminiConnection, analyzeProductFromWebpage } from './geminiService.js';
@@ -135,6 +136,9 @@ app.use('/api/omnichannel', omnichannelRoutes);
 
 // Mount TRÍ AI 2-Way Telegram Bot Webhook & Admin Status
 app.use('/api/telegram', telegramRoutes);
+
+// Mount TRÍ AI Voice Assistant 1.0 (Admin-Only Hands-Free Voice Mode)
+app.use('/api/voice-assistant', voiceAssistantRoutes);
 
 // -----------------------------------------------------------------------------
 // 1. HEALTH & SYSTEM STATUS

@@ -56,7 +56,8 @@ import BrainCommandCenter from './admin/BrainCommandCenter';
 export const OwnerDashboard = ({
   isOpen = false,
   onClose,
-  onRefreshData
+  onRefreshData,
+  onLogout
 }) => {
   const [activeTab, setActiveTab] = useState('leads'); // 'leads' | 'stats' | 'products' | 'settings'
   const [leadFilter, setLeadFilter] = useState('all');
@@ -795,6 +796,7 @@ export const OwnerDashboard = ({
                 localStorage.removeItem('triai_admin_token');
                 localStorage.removeItem('ownerToken');
                 localStorage.removeItem('token');
+                if (onLogout) onLogout();
                 if (onClose) onClose();
               }}
               className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-red-950/70 hover:bg-red-900 text-rose-300 border border-rose-500/50 font-bold text-xs transition-colors shadow-sm"

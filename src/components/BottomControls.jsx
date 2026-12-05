@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, Paperclip, Mic, Send, VolumeX, Square } from 'lucide-react';
+import { MessageSquare, Paperclip, Mic, Send, VolumeX, Square, Radio } from 'lucide-react';
 
 const ORDER_STEP_PLACEHOLDERS = {
   ask_quantity: 'Nhập số lượng muốn mua (ví dụ: 1, 2 chiếc)...',
@@ -22,7 +22,9 @@ export const BottomControls = ({
   voiceAlert = null,
   onDismissVoiceAlert,
   orderStep = null,
-  focusTick = 0
+  focusTick = 0,
+  isAdmin = false,
+  onOpenVoiceAssistant = null
 }) => {
   const [inputText, setInputText] = useState('');
   const [attachedImage, setAttachedImage] = useState(null);
@@ -292,6 +294,19 @@ export const BottomControls = ({
           >
             <Mic size={18} />
           </button>
+
+          {/* Admin-Only Voice Assistant 1.0 Quick Mode Button */}
+          {isAdmin && onOpenVoiceAssistant && (
+            <button
+              type="button"
+              onClick={onOpenVoiceAssistant}
+              className="flex items-center space-x-1 px-2.5 py-1.5 rounded-full bg-gradient-to-r from-emerald-500/25 to-cyan-500/25 hover:from-emerald-500/40 hover:to-cyan-500/40 text-emerald-200 border border-emerald-400/65 text-[11px] font-bold flex-shrink-0 transition-all shadow-[0_0_12px_rgba(16,185,129,0.3)] cursor-pointer"
+              title="Voice Assistant 1.0 – Đàm thoại trực tiếp với Bộ Não TRÍ AI (Admin)"
+            >
+              <Radio size={13} className="text-emerald-300 animate-pulse" />
+              <span className="hidden sm:inline">Đàm thoại</span>
+            </button>
+          )}
 
           {/* Send Button */}
           <button
