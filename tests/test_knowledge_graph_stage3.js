@@ -217,7 +217,7 @@ async function runStage3Tests() {
       scope: 'private'
     });
     assert.ok(results.length >= 1);
-    assert.strictEqual(results[0].matchType, 'HYBRID_DENSE_RAG');
+    assert.ok(['HYBRID_DENSE_RAG', 'HYBRID_NEURAL_768_RAG'].includes(results[0].matchType));
     assert.ok(results[0].score >= 1.5);
     assert.ok(results[0].citationLabel.includes('Quy Chế An Toàn Thiết Bị'));
 

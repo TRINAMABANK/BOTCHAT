@@ -147,7 +147,7 @@ export class CentralBrainOrchestrator {
 
     // 4B. Topic Switch: Stock Market & Financial Investment
     if (pragmaticProfile.targetTopic === 'FINANCE_STOCK' ||
-        /(chứng khoán|chung khoan|cổ phiếu|co phieu|vn-index|vnindex|vcb|hpg|fpt|thị trường chứng khoán|thi truong chung khoan|đầu tư cổ phiếu|dau tu co phieu|đầu tư tài chính|dau tu tai chinh)/i.test(pipelineContext.sanitizedText)) {
+        /(chứng khoán|chung khoan|cổ phiếu|co phieu|vn-index|vnindex|\bvcb\b|\bhpg\b|\bfpt\b|thị trường chứng khoán|thi truong chung khoan|đầu tư cổ phiếu|dau tu co phieu|đầu tư tài chính|dau tu tai chinh)/i.test(pipelineContext.sanitizedText)) {
       const stockRes = MultiThreadConversationEngine.handleStockInquiry(pipelineContext.sanitizedText, pipelineContext.sessionId);
       pipelineContext.stagesCompleted.push('4_STOCK_TOPIC_RESOLVED');
       return ResponseEngine.formatResponse({
@@ -197,8 +197,9 @@ export class CentralBrainOrchestrator {
       });
     }
 
-    // 4E. Topic Switch: Technical Troubleshooting & Problem Solving
-    const isTroubleshooting = /(bị kẹt giấy|bi ket giay|kẹt giấy|ket giay|không nhận lệnh|khong nhan lenh|màn hình xanh|man hinh xanh|chạy chậm|chay cham|không lên nguồn|khong len nguon|không khởi động|khong khoi dong|bị lỗi|bi loi|sửa lỗi|sua loi|khắc phục sự cố|khac phuc su co|kêu to|keu to|rung lắc|rung lac|nóng|bị nóng)/i.test(pipelineContext.sanitizedText);
+    // 4E. Topic Switch: Technical Troubleshooting & Problem Solving (exclude hardware E-01..E-05 errors handled by 7G)
+    const isHardwareDiagnosticError = /(?:mã\s+lỗi|lỗi)\s*e-0[1-5]/i.test(pipelineContext.sanitizedText);
+    const isTroubleshooting = !isHardwareDiagnosticError && /(bị kẹt giấy|bi ket giay|kẹt giấy|ket giay|không nhận lệnh|khong nhan lenh|màn hình xanh|man hinh xanh|chạy chậm|chay cham|không lên nguồn|khong len nguon|không khởi động|khong khoi dong|bị lỗi|bi loi|sửa lỗi|sua loi|khắc phục sự cố|khac phuc su co|kêu to|keu to|rung lắc|rung lac|nóng|bị nóng)/i.test(pipelineContext.sanitizedText);
     if (isTroubleshooting) {
       const isPrinterJam = /(kẹt giấy|ket giay)/i.test(pipelineContext.sanitizedText);
       const isPowerStartup = /(không khởi động|khong khoi dong|không lên nguồn|khong len nguon|không lên màn hình)/i.test(pipelineContext.sanitizedText);
@@ -295,6 +296,13 @@ export class CentralBrainOrchestrator {
 
     const approvalEval = AutonomyApprovalEngine.evaluateConversationalResponse(pipelineContext.sanitizedText, pipelineContext.sessionId);
     if (approvalEval.isCancellation || approvalEval.isApproval) {
+      if (approvalEval.pendingAction?.actionId) {
+        if (approvalEval.isApproval) {
+          await AutonomyApprovalEngine.executeApprovedAction(approvalEval.pendingAction.actionId, 'conversational_user').catch(() => {});
+        } else {
+          await AutonomyApprovalEngine.cancelAction(approvalEval.pendingAction.actionId, 'conversational_user', pipelineContext.sanitizedText).catch(() => {});
+        }
+      }
       pipelineContext.stagesCompleted.push('6_VERBAL_APPROVAL_RESOLVED');
       return ResponseEngine.formatResponse({
         replyText: approvalEval.replyText,
@@ -487,7 +495,8 @@ export class CentralBrainOrchestrator {
     }
 
     // 7I. V5.0 AUTONOMOUS MICRO-TREASURY & INVOICING (Quản trị Thuế & Tài chính Vi mô)
-    const isTreasuryQuery = /(?:xuất\s+hóa\s+đơn|hóa\s+đơn\s+điện\s+tử|hóa\s+đơn\s+vat|mã\s+cqt|tuổi\s+nợ|phân\s+bổ\s+dòng\s+tiền|micro-treasury)/i.test(pipelineContext.sanitizedText);
+    const isCustomerVatFaq = /(?:có\s+xuất\s+hóa\s+đơn|bên\s+(?:shop|em|mình)\s+có\s+xuất|hỗ\s+trợ\s+xuất\s+hóa\s+đơn|mua.*hóa\s+đơn\s+vat\s+không)/i.test(pipelineContext.sanitizedText);
+    const isTreasuryQuery = !isCustomerVatFaq && /(?:xuất\s+hóa\s+đơn\s+(?:điện\s+tử|cho\s+đơn)|lập\s+hóa\s+đơn\s+vat|hóa\s+đơn\s+điện\s+tử|mã\s+cqt|tuổi\s+nợ|phân\s+bổ\s+dòng\s+tiền|micro-treasury)/i.test(pipelineContext.sanitizedText);
     if (isTreasuryQuery) {
       const activeProd = pipelineContext.activeProduct || params.selectedProduct;
       const invRes = AutonomousMicroTreasuryEngine.generateElectronicVatInvoice({

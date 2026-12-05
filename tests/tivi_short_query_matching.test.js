@@ -43,11 +43,12 @@ async function run() {
   assert.ok(Array.isArray(res.products) && res.products.length > 0 && res.products.every(p => /tivi/i.test(p.name || '')), 'Column 2 products must contain only Tivi models');
   assert.ok(!/nồi cơm/i.test(res.reply || ''), 'reply must never pitch a rice cooker');
 
-  // 6. Follow-up inch size query must route to Sales and pick the 75-inch Smart Tivi
+  // 6. Follow-up inch size query must route to Sales and pick the 75-inch Smart Tivi directly
   const res2 = await CentralBrainService.processChat({ conversationId: convId, message: 'loại 75 inch' });
   assert.equal(res2.success, true);
   assert.equal(res2.revealCatalog, true, 'follow-up 75 inch must stay in Sales and keep Column 2 open');
   assert.ok(/75\s*inch/i.test(res2.recommendedProduct?.name || ''), `expected 75-inch TV, got ${res2.recommendedProduct?.name}`);
+  assert.ok(!/chưa có sẵn/i.test(res2.reply || ''), `exact in-stock 75-inch TV must not say chưa có sẵn: ${res2.reply}`);
 
   console.log('✅ ALL 6 TIVI SHORT-QUERY & FOLLOW-UP CHECKS PASSED');
   process.exit(0);

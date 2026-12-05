@@ -376,15 +376,15 @@ export class UnifiedMemoryCore {
 
       // 2. Fallback: Nếu chưa có episode chính thức, truy vấn các tin nhắn gần nhất từ SQLite
       const recentMessages = await db.all(
-        `SELECT role, sender_type, content, created_at
+        `SELECT sender_type, content, created_at
          FROM messages
          WHERE content IS NOT NULL AND TRIM(content) != ''
-         ORDER BY id DESC LIMIT 6`
+         ORDER BY created_at DESC LIMIT 6`
       );
 
       if (recentMessages && recentMessages.length > 0) {
         // Lọc các tin nhắn mang ý nghĩa công việc/báo giá/sản phẩm
-        const assistantMsgs = recentMessages.filter(m => (m.role === 'assistant' || m.sender_type === 'assistant') && m.content.length > 20);
+        const assistantMsgs = recentMessages.filter(m => m.sender_type === 'assistant' && m.content.length > 20);
         if (assistantMsgs.length > 0) {
           const latestWork = assistantMsgs[0].content;
           return {

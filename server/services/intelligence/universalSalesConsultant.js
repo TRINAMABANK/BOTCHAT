@@ -164,7 +164,7 @@ export class UniversalSalesConsultant {
         db.all('SELECT * FROM products WHERE is_active = 1 AND is_approved = 1 ORDER BY field ASC, price ASC'),
         db.all(`
           SELECT id, name, category as field, brand as group_name, sale_price as price,
-                 specs_json, description, image_url, sku, warranty_months
+                 specs_json, description, image_url, sku, 12 as warranty_months
           FROM crawled_products 
           WHERE approval_status = 'APPROVED'
           ORDER BY sale_price ASC

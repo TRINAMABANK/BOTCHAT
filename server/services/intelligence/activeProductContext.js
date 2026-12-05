@@ -323,9 +323,9 @@ export class ActiveProductContext {
     // Check catalog products first
     for (const cp of catalogProducts) {
       const cpNameNorm = cp.name.toLowerCase();
-      const cpClean = CrmLeadService.stripDiacritics(cpNameNorm);
+      const cpClean = CrmLeadService.stripDiacritics(cpNameNorm).replace(/[\s\-–_]+/g, ' ').trim();
       const textNorm = text.toLowerCase();
-      const textClean = CrmLeadService.stripDiacritics(textNorm);
+      const textClean = CrmLeadService.stripDiacritics(textNorm).replace(/[\s\-–_]+/g, ' ').trim();
 
       if (textNorm.includes(cpNameNorm) || (cp.name.length > 8 && textClean.includes(cpClean))) {
         return {
@@ -540,10 +540,11 @@ export class ActiveProductContext {
         }
       }
 
-      // Check catalog with flexible pattern or extractProductFromText
+      // Check catalog with flexible pattern or real DB match (never accept stub id=null before DB check!)
       if (dbInstance) {
         const allProds = await dbInstance.all('SELECT * FROM products WHERE is_active = 1 AND is_approved = 1').catch(() => []);
-        let catMatch = this.extractProductFromText(explicitProductName, allProds) || this.extractProductFromText(cleanExplicit, allProds);
+        const rawExtracted = this.extractProductFromText(explicitProductName, allProds) || this.extractProductFromText(cleanExplicit, allProds);
+        let catMatch = (rawExtracted && rawExtracted.id) ? rawExtracted : null;
         if (!catMatch) {
           const flexiblePattern = '%' + cleanExplicit.replace(/[\s\-–_]+/g, '%') + '%';
           catMatch = await dbInstance.get(

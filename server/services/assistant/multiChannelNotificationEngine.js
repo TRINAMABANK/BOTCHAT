@@ -196,7 +196,9 @@ export class MultiChannelNotificationEngine {
 
   // --- KÊNH IN-APP ---
   static async _sendInApp({ userId, taskId, reminderId, title, content, priority }) {
-    const isDup = await this.isDuplicate(userId, 'IN_APP', title);
+    const isDup = reminderId
+      ? Boolean(await db.get('SELECT 1 FROM owner_notifications WHERE reminder_id = ? LIMIT 1', [reminderId]))
+      : await this.isDuplicate(userId, 'IN_APP', title);
     if (isDup) {
       return { channel: 'IN_APP', status: 'SKIPPED_DUPLICATE' };
     }

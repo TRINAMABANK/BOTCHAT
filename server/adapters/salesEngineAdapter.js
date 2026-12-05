@@ -61,7 +61,8 @@ export class SalesEngineAdapter {
       actionType,
       customerInfo,
       clientDevice,
-      orgId = 'org_default'
+      orgId = 'org_default',
+      skipDbMessages = false
     } = params;
 
     // Delegate directly to the verified SalesEngine
@@ -71,7 +72,8 @@ export class SalesEngineAdapter {
       selectedProduct,
       actionType,
       customerInfo,
-      clientDevice
+      clientDevice,
+      skipDbMessages
     });
 
     // Decorate with adapter metadata while maintaining 100% backward compatibility
@@ -108,7 +110,7 @@ export class SalesEngineAdapter {
     if (!effectiveSelectedProduct && toolArgs.product_focus) {
       try {
         const found = await db.get(
-          'SELECT * FROM products WHERE name LIKE ? OR tags LIKE ? LIMIT 1',
+          'SELECT * FROM products WHERE is_active = 1 AND (name LIKE ? OR description LIKE ?) LIMIT 1',
           [`%${toolArgs.product_focus}%`, `%${toolArgs.product_focus}%`]
         );
         if (found) {

@@ -470,7 +470,8 @@ export class IntentEngine {
     }
 
     // 2. Weather & meteorological terms (thời tiết, nhiệt độ, bão số, bão lũ, nắng ấm)
-    const hasWeatherTerms = /(?:thời\s+tiết|thoi\s+tiet|dự\s+báo\s+thời\s+tiết|du\s+bao\s+thoi\s+tiet|nhiệt\s+độ|nhiet\s+do|nắng\s+ấm|nang\s+am|trời\s+nắng|troi\s+nang|có\s+nắng\s+không|co\s+nang\s+khong|bão\s+số|áp\s+thấp|độ\s+ẩm|do\s+am|radar\s+thời\s+tiết|radar\s+thoi\s+tiet|\bbão\b|bão\s+lũ|bao\s+lu|bão\s+tan|bao\s+tan|cơn\s+bão|con\s+bao|dự\s+báo\s+bão|du\s+bao\s+bao|bão\s+cấp|bao\s+cap|bão\s+quét)/i.test(cleanNorm);
+    const isHardwareThermalAsk = /\b(?:laptop|cpu|chip|may\s+tinh|pc|vga|card|o\s+cung)\b/i.test(cleanUnaccented) && !/\b(?:thoi\s+tiet|mua|bao)\b/i.test(cleanUnaccented);
+    const hasWeatherTerms = !isHardwareThermalAsk && /(?:thời\s+tiết|thoi\s+tiet|dự\s+báo\s+thời\s+tiết|du\s+bao\s+thoi\s+tiet|nhiệt\s+độ|nhiet\s+do|nắng\s+ấm|nang\s+am|trời\s+nắng|troi\s+nang|có\s+nắng\s+không|co\s+nang\s+khong|bão\s+số|áp\s+thấp|độ\s+ẩm|do\s+am|radar\s+thời\s+tiết|radar\s+thoi\s+tiet|\bbão\b|bão\s+lũ|bao\s+lu|bão\s+tan|bao\s+tan|cơn\s+bão|con\s+bao|dự\s+báo\s+bão|du\s+bao\s+bao|bão\s+cấp|bao\s+cap|bão\s+quét)/i.test(cleanNorm);
     if (hasWeatherTerms) {
       return true;
     }
@@ -1447,12 +1448,12 @@ export class IntentEngine {
       'xinda', 'xiudun', 'bofa', 'apple', 'asus', 'acer', 'sony', 'toshiba', 'hitachi',
       'electrolux', 'philips'
     ];
-    const matchedBrand = knownBrands.find(b => normText.includes(b)) || null;
+    const matchedBrand = knownBrands.find(b => new RegExp(`(?:^|\\s|[.,;?!-])${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:$|\\s|[.,;?!-])`, 'i').test(normText)) || null;
 
     // 4. Model Code Extraction (e.g. KX-TSC11, KX-TS500, QA55Q6FA, neo 50s, E14, L14, JL206, ML-2FS, HL-L6210DW)
     let extractedModelCode = null;
     const modelPatterns = [
-      /\b([a-z]{1,4}[-_][a-z0-9]{2,8})\b/i,
+      /\b([a-z]{1,4}[-_][a-z0-9]*\d[a-z0-9]*)\b/i,
       /\b(kx[-_\s]?[a-z0-9]{3,7})\b/i,
       /\b(jl\s*206|ml\s*2fs|bc\s*39f|ls\s*200f|neo\s*50s|e14|l14|l24-4c|hl\s*l6210dw|ads\s*4300n|tn\s*3609)\b/i
     ];
@@ -1472,8 +1473,8 @@ export class IntentEngine {
     if (!isCasualDrink) {
       for (const [domKey, domObj] of Object.entries(DOMAIN_CATEGORIES)) {
         if (domObj.keywords.some(kw => {
-          if (kw === 'tra' || kw === 'trà') {
-            return new RegExp(`(^|\\s)${kw}(\\s|$)`, 'i').test(unaccentedCleanCategory);
+          if (kw.length <= 3 || kw === 'tra' || kw === 'trà') {
+            return new RegExp(`(?:^|\\s|[.,;?!-])${kw}(?:$|\\s|[.,;?!-])`, 'i').test(unaccentedCleanCategory) || new RegExp(`(?:^|\\s|[.,;?!-])${kw}(?:$|\\s|[.,;?!-])`, 'i').test(normText);
           }
           return normText.includes(kw) || unaccentedCleanCategory.includes(kw);
         })) {
@@ -1519,7 +1520,7 @@ export class IntentEngine {
     const unaccentedClean = this.stripDiacritics(cleanedQuery);
 
     // Blacklist non-product verbs, fillers, conversational particles, service terms, weather terms (strict word boundaries so "u"/"a"/"the" never match inside "chuot"!)
-    const NON_PRODUCT_TERMS = /\b(?:thi cong|lap dat|khao sat|thao do|di doi|sua chua|bao tri|bao duong|ve sinh may|lap rap|thao lap|hen|gap|nhau|ca phe|cafe|uong|an trua|an toi|di an|lich|ranh|trong|nhac|nho|ban|noi chuyen|tam su|thoi tiet|mưa|mua bao|bao so|nhiet do|nang am|troi nang|nang nong|mua lon|mua to|mua phuun|mua dam|chieu nay|ngay mai|toi nay|sang mai|quan 9|long binh|khieu nai|dia chi|bao hanh|giao hang|doi tra|phi ship|gap nhan vien|nguoi that|chuyen vien|so sanh|khac nhau|ho tro truc tiep|cong viec|cuoc hen|ngay nao|thu sau|thu hai|thu ba|thu tu|thu nam|thu bay|chu nhat|tuan nay|hom nay|tuan toi|dat ngay do|chot lich|dat lich|nguoi yeu|ban gai|ban trai|thong minh|danh sach viec|viec can lam|ke hoach|todo|to do|bao cao|doanh thu|de xem|de coi|thu xem|thu coi|xem sao|biet dau|khong ro|chua ro|the nao|ra sao|sao cung duoc|u de xem|uh|um|u|sao|co gi|khong co|chua|roi|thoi|vay|nhi|the|a|ha|day|kia|thong tin|tren mang|ho tro)\b/i;
+    const NON_PRODUCT_TERMS = /\b(?:thi cong|lap dat|khao sat|thao do|di doi|sua chua|bao tri|bao duong|ve sinh may|lap rap|thao lap|hen|gap|nhau|ca phe|cafe|uong|an trua|an toi|di an|lich|ranh|trong|nhac|nho|ban bac|ban chuyen|ban cong viec|noi chuyen|tam su|thoi tiet|mưa|mua bao|bao so|nhiet do|nang am|troi nang|nang nong|mua lon|mua to|mua phuun|mua dam|chieu nay|ngay mai|toi nay|sang mai|quan 9|long binh|khieu nai|dia chi|bao hanh|giao hang|doi tra|phi ship|gap nhan vien|nguoi that|chuyen vien|so sanh|khac nhau|ho tro truc tiep|cong viec|cuoc hen|ngay nao|thu sau|thu hai|thu ba|thu tu|thu nam|thu bay|chu nhat|tuan nay|hom nay|tuan toi|dat ngay do|chot lich|dat lich|nguoi yeu|ban gai|ban trai|thong minh|danh sach viec|viec can lam|ke hoach|todo|to do|bao cao|doanh thu|de xem|de coi|thu xem|thu coi|xem sao|biet dau|khong ro|chua ro|the nao|ra sao|sao cung duoc|u de xem|uh|um|u|sao|co gi|khong co|chua|roi|thoi|vay|nhi|the|a|ha|day|kia|thong tin|tren mang|ho tro)\b/i;
 
     const isWeatherCandidate = this.isWeatherInquiry(rawMessage, normText, unaccentedClean);
     const isFinanceCandidate = /(?:chứng\s+khoán|chung\s+khoan|cổ\s+phiếu|co\s+phieu|vn-index|vnindex|vn30|crypto|bitcoin|lãi\s+suất)/i.test(normText);

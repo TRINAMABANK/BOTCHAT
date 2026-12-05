@@ -5,6 +5,7 @@ import { CrmLeadService } from './services/crmLeadService.js';
 import { MultiThreadConversationEngine } from './services/intelligence/multiThreadConversationEngine.js';
 import { IntentEngine } from './services/intelligence/intentEngine.js';
 import { WeatherService } from './services/weather/weatherService.js';
+import { ActiveProductContext } from './services/intelligence/activeProductContext.js';
 
 /**
  * Call an OpenAI-compatible Chat Completions endpoint using server-side credentials.
@@ -359,7 +360,7 @@ export function hasBlockedNameTokens(str) {
     'acer', 'hp', 'lenovo', 'thinkpad', 'xiaomi', 'oppo', 'vivo', 'huawei',
     'brother', 'canon', 'epson', 'julong', 'xiudun', 'xinda', 'lidix'
   ];
-  return blockedBrands.some((b) => norm.includes(b));
+  return blockedBrands.some((b) => hasWordMatch(norm, b));
 }
 
 /**
@@ -626,7 +627,7 @@ function isCatalogOverviewQuery(normMsg) {
     'nuoc hoa', 'my pham', 'cindy bloom', 'aroma flower', 'tay te bao chet',
     'panasonic', 'kx-tsc11', 'kx ts500', 'kx-'
   ];
-  if (SPECIFIC_PRODUCT_INDICATORS.some((kw) => clean.includes(kw))) {
+  if (SPECIFIC_PRODUCT_INDICATORS.some((kw) => hasWordMatch(clean, kw))) {
     return false;
   }
 
@@ -667,13 +668,11 @@ function extractModelCodes(str) {
 }
 
 const FOREIGN_BRANDS = [
-  'iphone', 'ipad', 'toshiba', 'panasonic',
-  'xiaomi', 'sony', 'brother',
-  'casio', 'mitsubishi', 'hitachi'
+  'ipad', 'xiaomi', 'casio', 'mitsubishi', 'hitachi'
 ];
 const FOREIGN_TYPES = [
   'may giat', 'may may',
-  'xe may', 'o to', 'noi com', 'hut bui', 'may ep', 'tu quan ao'
+  'xe may', 'o to', 'hut bui', 'tu quan ao'
 ];
 
 function isForeignProductQuery(cleanNormMsg, normProdName) {
@@ -951,9 +950,9 @@ export function calculateProductSimilarity(cleanNormMsg, product, coreQuery = ''
   let queryBrand = null;
   let brandMatch = false;
   for (const b of brands) {
-    if (cleanNormMsg.includes(b) || normCore.includes(b)) {
+    if (hasWordMatch(cleanNormMsg, b) || (normCore && hasWordMatch(normCore, b))) {
       queryBrand = b;
-      if (normProdName.includes(b)) {
+      if (hasWordMatch(normProdName, b)) {
         brandMatch = true;
       }
       break;
@@ -1302,7 +1301,7 @@ export function evaluateProductMatch(message, normMessage, allProducts, contextF
     const msgCodes = extractModelCodes(cleanNormMsg);
     if (msgCodes.some((mc) => codes.includes(mc))) return true;
     const prodBrands = ['samsung', 'daikin', 'sharp', 'lg', 'xinda', 'lenovo', 'dell', 'hp', 'asus', 'edison', 'bofa', 'julong', 'canon'];
-    return prodBrands.some((b) => cleanNormMsg.includes(b) && normP.includes(b));
+    return prodBrands.some((b) => hasWordMatch(cleanNormMsg, b) && hasWordMatch(normP, b));
   });
 
   if ((hasBudget || hasCompare || isAskOther) && !hasExplicitDomainKeyword && !hasSpecificBrandOrModel) {
@@ -1586,7 +1585,7 @@ function userExplicitlyWantsProducts({ normMessage, actionType, matchedFromText,
 
   // 4. Specific known product model code mentioned
   const specificCodes = ['2166', '6688', '9999', '39f', 'bc-39f', 'bc39', '0181', '1718', 'bc35', 'bc-35', '2189', '2196', '206', 'jl206', '2900', '3520'];
-  if (specificCodes.some((code) => normMessage.includes(code))) {
+  if (specificCodes.some((code) => hasWordMatch(normMessage, code))) {
     return true;
   }
 
@@ -1880,7 +1879,7 @@ function detectMissingProductInquiry(message, normMessage, matchedProducts, matc
   if (isConsultativeBudgetOrCategoryQuery(normMessage, cleanedPhrase)) {
     return null;
   }
-  if (productDeviceKeywords.some((k) => clean.includes(k))) {
+  if (productDeviceKeywords.some((k) => hasWordMatch(clean, k.trim()))) {
     return formatMissingProductName(cleanedPhrase || coreQuery || message.trim(), contextField);
   }
 
@@ -2016,7 +2015,7 @@ export function getProductUnit(product) {
   if (!product) return 'sản phẩm';
   const nameNorm = removeVietnameseTones(product.name || '').toLowerCase();
   const fieldNorm = removeVietnameseTones(product.field || '').toLowerCase();
-  if (fieldNorm.includes('tra') || nameNorm.includes('tra') || nameNorm.includes('oolong') || nameNorm.includes('matcha')) {
+  if (hasWordMatch(fieldNorm, 'tra') || hasWordMatch(nameNorm, 'tra') || hasWordMatch(nameNorm, 'oolong') || hasWordMatch(nameNorm, 'matcha')) {
     return 'hộp';
   }
   if (fieldNorm.includes('ca phe') || nameNorm.includes('ca phe') || nameNorm.includes('coffee')) {
@@ -2095,7 +2094,7 @@ export class SalesEngine {
   /**
    * Main chat processing pipeline combining live catalog DB, CRM Lead capture, LLM & Smart Rule Brain.
    */
-  static async processMessage({ conversationId, convId: altConvId, message, selectedProduct, actionType, customerInfo, clientDevice }) {
+  static async processMessage({ conversationId, convId: altConvId, message, selectedProduct, actionType, customerInfo, clientDevice, skipDbMessages = false }) {
     const now = new Date().toISOString();
     let convId = conversationId || altConvId;
 
@@ -2105,7 +2104,7 @@ export class SalesEngine {
       db.all('SELECT * FROM products WHERE is_active = 1 AND is_approved = 1 ORDER BY field ASC, price ASC'),
       db.all(`
         SELECT id, name, category as field, brand as group_name, sale_price as price,
-               specs_json as specs, description, image_url, sku,
+               specs_json, specs_json as specs, description, image_url, sku,
                1 as is_active, 1 as is_approved, price_confirmation_level
         FROM crawled_products 
         WHERE approval_status = 'APPROVED'
@@ -2140,19 +2139,21 @@ export class SalesEngine {
       );
     }
 
-    // 3. Save User message
+    // 3. Save User message (skipped when caller like CentralBrainService already persisted it)
     const userMsgId = `msg_${randomUUID().slice(0, 8)}`;
-    await db.run(
-      `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
-       VALUES (?, ?, 'user', 'customer', ?, ?, ?)`,
-      [
-        userMsgId,
-        convId,
-        message || (selectedProduct ? `[${actionType || 'Chọn sản phẩm'}]: ${selectedProduct.name}` : ''),
-        JSON.stringify({ selectedProduct, actionType, customerInfo }),
-        now
-      ]
-    );
+    if (!skipDbMessages) {
+      await db.run(
+        `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
+         VALUES (?, ?, 'user', 'customer', ?, ?, ?)`,
+        [
+          userMsgId,
+          convId,
+          message || (selectedProduct ? `[${actionType || 'Chọn sản phẩm'}]: ${selectedProduct.name}` : ''),
+          JSON.stringify({ selectedProduct, actionType, customerInfo }),
+          now
+        ]
+      );
+    }
 
     // 4. Fetch latest 14 conversation messages (ordered chronologically)
     const recentDesc = await db.all(
@@ -2230,15 +2231,17 @@ export class SalesEngine {
 
     if (!prevOrderFlow && !selectedProduct && !hasExplicitPurchaseVerb) {
       // Stock & Finance
-      if (/(?:chứng khoán|chung khoan|cổ phiếu|co phieu|vnindex|vcb|hpg|fpt|đầu tư tài chính|dau tu tai chinh|đầu tư cổ phiếu|trái phiếu|trai phieu)/i.test(cleanLowerMsg) ||
-          /(?:chung khoan|co phieu|vnindex|vcb|hpg|fpt|dau tu chung khoan)/i.test(unaccentedMsg)) {
+      if (/(?:chứng khoán|chung khoan|cổ phiếu|co phieu|vnindex|\bvcb\b|\bhpg\b|\bfpt\b|đầu tư tài chính|dau tu tai chinh|đầu tư cổ phiếu|trái phiếu|trai phieu)/i.test(cleanLowerMsg) ||
+          /(?:chung khoan|co phieu|vnindex|\bvcb\b|\bhpg\b|\bfpt\b|dau tu chung khoan)/i.test(unaccentedMsg)) {
         const stockRes = MultiThreadConversationEngine.handleStockInquiry(rawCleanMsg, convId);
         const botMsgId = `msg_${randomUUID().slice(0, 8)}`;
-        await db.run(
-          `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
-           VALUES (?, ?, 'assistant', 'bot', ?, ?, ?)`,
-          [botMsgId, convId, stockRes.replyText, JSON.stringify({ stage: stockRes.stage, topic: 'FINANCE_STOCK' }), now]
-        );
+        if (!skipDbMessages) {
+          await db.run(
+            `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
+             VALUES (?, ?, 'assistant', 'bot', ?, ?, ?)`,
+            [botMsgId, convId, stockRes.replyText, JSON.stringify({ stage: stockRes.stage, topic: 'FINANCE_STOCK' }), now]
+          );
+        }
         return {
           success: true,
           conversationId: convId,
@@ -2258,11 +2261,13 @@ export class SalesEngine {
           /(?:thoi tiet|du bao thoi tiet|nhiet do|co mua khong)/i.test(unaccentedMsg)) {
         const weatherRes = MultiThreadConversationEngine.handleWeatherInquiry(rawCleanMsg, convId);
         const botMsgId = `msg_${randomUUID().slice(0, 8)}`;
-        await db.run(
-          `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
-           VALUES (?, ?, 'assistant', 'bot', ?, ?, ?)`,
-          [botMsgId, convId, weatherRes.replyText, JSON.stringify({ stage: weatherRes.stage, topic: 'WEATHER_FORECAST' }), now]
-        );
+        if (!skipDbMessages) {
+          await db.run(
+            `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
+             VALUES (?, ?, 'assistant', 'bot', ?, ?, ?)`,
+            [botMsgId, convId, weatherRes.replyText, JSON.stringify({ stage: weatherRes.stage, topic: 'WEATHER_FORECAST' }), now]
+          );
+        }
         return {
           success: true,
           conversationId: convId,
@@ -2282,11 +2287,13 @@ export class SalesEngine {
           /(?:soan cong van|thong bao noi bo|bien ban|viet thu noi bo)/i.test(unaccentedMsg)) {
         const adminRes = MultiThreadConversationEngine.handleAdministrativeDrafting(rawCleanMsg, convId);
         const botMsgId = `msg_${randomUUID().slice(0, 8)}`;
-        await db.run(
-          `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
-           VALUES (?, ?, 'assistant', 'bot', ?, ?, ?)`,
-          [botMsgId, convId, adminRes.replyText, JSON.stringify({ stage: adminRes.stage, topic: 'ADMIN_MEMO' }), now]
-        );
+        if (!skipDbMessages) {
+          await db.run(
+            `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
+             VALUES (?, ?, 'assistant', 'bot', ?, ?, ?)`,
+            [botMsgId, convId, adminRes.replyText, JSON.stringify({ stage: adminRes.stage, topic: 'ADMIN_MEMO' }), now]
+          );
+        }
         return {
           success: true,
           conversationId: convId,
@@ -2645,8 +2652,14 @@ export class SalesEngine {
     const userMsgCount = history.filter((h) => h.sender_type === 'user').length;
     const isFirstCustomerTurn = userMsgCount <= 1 || (userMsgCount <= 2 && history.some(h => h.sender_type === 'user' && isGreetingMessage(removeVietnameseTones(h.content))));
 
-    // Khi khách xuất phát lần đầu và chỉ nhắn 1 đến 3 từ ngắn (ví dụ: 'nguyên', 'nam', 'tủ lạnh', 'trà', 'bột matcha'):
-    // TUYỆT ĐỐI KHÔNG tự ý suy diễn là sản phẩm hay tên của khách, mà BẮT BUỘC phải hỏi lại để khách xác nhận rõ ràng
+    // Khi khách xuất phát lần đầu và chỉ nhắn 1 đến 3 từ ngắn (ví dụ: 'nguyên', 'nam', 'tủ lạnh' chưa có trong kho):
+    // Nếu là sản phẩm CÓ SẴN Tier 1 rõ ràng (như 'tivi', 'laptop', 'máy in') thì tư vấn & mở Cột 2 ngay; chỉ hỏi lại khi chưa rõ hoặc không có trong kho.
+    const isMatchedCatalogProductTerm = Boolean(
+      productMatch?.tier === 1 &&
+      productMatch?.topProduct &&
+      productMatch?.similarity >= 80 &&
+      isProductOrDeviceTerm(rawCleanWords.join(' '))
+    );
     const isFirstTurnAmbiguous1To3Words =
       isFirstCustomerTurn &&
       isOneToThreeWords &&
@@ -2654,7 +2667,8 @@ export class SalesEngine {
       !isGreeting &&
       !isName &&
       !hasQuestionKeywords &&
-      !isResetChatQuery;
+      !isResetChatQuery &&
+      !isMatchedCatalogProductTerm;
 
     if (!replyText && isFirstTurnAmbiguous1To3Words) {
       const candidateTerm = rawCleanWords.join(' ');
@@ -3286,6 +3300,29 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
         seenNames.add(p.name);
         return true;
       });
+
+      // Sync pagination pool with ActiveProductContext so "gửi tiếp 5 mẫu" continues seamlessly
+      if (convId) {
+        const fullPool = (activeScopeField && activeScopeField !== 'Tất cả')
+          ? allProducts.filter((p) => p.field === activeScopeField)
+          : (asksGeneralCatalog ? allProducts : (productMatch?.rankedProducts || []));
+        const dedupedPool = [];
+        const poolSeen = new Set();
+        for (const item of fullPool) {
+          if (item?.name && !poolSeen.has(item.name)) {
+            poolSeen.add(item.name);
+            dedupedPool.push(item);
+          }
+        }
+        if (dedupedPool.length > 5 && returnProducts.length > 1) {
+          ActiveProductContext.setPagination(convId, {
+            matchedProducts: dedupedPool,
+            pageIndex: 0,
+            pageSize: 5,
+            categoryTitle: (activeScopeField && activeScopeField !== 'Tất cả') ? activeScopeField : 'sản phẩm'
+          });
+        }
+      }
     }
 
     // 8. Save Assistant reply with complete context metadata for subsequent turns
@@ -3355,31 +3392,33 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
 
     const assistantMsgId = `msg_${randomUUID().slice(0, 8)}`;
     const assistantNow = new Date().toISOString();
-    await db.run(
-      `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
-       VALUES (?, ?, 'assistant', 'tri-ai-sales-robot', ?, ?, ?)`,
-      [
-        assistantMsgId,
-        convId,
-        replyText,
-        JSON.stringify({
-          leadCreated,
-          leadCaptured: Boolean(leadCreated),
-          activeProduct: targetSavedProduct,
-          recommendedProduct: recommendedProduct || targetSavedProduct || null,
-          activeField: targetSavedField,
-          recommendedField,
-          actionType: effectiveActionType,
-          isResetPrompt,
-          suggestedActions: finalSuggestedActions,
-          orderFlow: nextOrderFlow,
-          customerProfile
-        }),
-        assistantNow
-      ]
-    );
+    if (!skipDbMessages) {
+      await db.run(
+        `INSERT INTO messages (id, conversation_id, sender_type, sender_id, content, metadata_json, created_at)
+         VALUES (?, ?, 'assistant', 'tri-ai-sales-robot', ?, ?, ?)`,
+        [
+          assistantMsgId,
+          convId,
+          replyText,
+          JSON.stringify({
+            leadCreated,
+            leadCaptured: Boolean(leadCreated),
+            activeProduct: targetSavedProduct,
+            recommendedProduct: recommendedProduct || targetSavedProduct || null,
+            activeField: targetSavedField,
+            recommendedField,
+            actionType: effectiveActionType,
+            isResetPrompt,
+            suggestedActions: finalSuggestedActions,
+            orderFlow: nextOrderFlow,
+            customerProfile
+          }),
+          assistantNow
+        ]
+      );
 
-    await db.run('UPDATE conversations SET updated_at = ?, last_message_at = ? WHERE id = ?', [assistantNow, assistantNow, convId]);
+      await db.run('UPDATE conversations SET updated_at = ?, last_message_at = ? WHERE id = ?', [assistantNow, assistantNow, convId]);
+    }
 
     const enrichedProducts = returnProducts.map((p) => ({
       id: p.id,
@@ -3591,59 +3630,83 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
       }]);
       const orderSummary = `Đơn đặt hàng từng bước: ${flow.productName} × ${flow.quantity} ${unit}${subtotalText}. Nhu cầu: Đặt mua ngay.`;
 
-      await db.run(
-        `INSERT INTO leads (
-          id, customer_name, phone, email, product_id, product_name, quantity, customer_requirement,
-          conversation_id, website_source, widget_id, consent_to_contact, created_time, lead_status, notes, updated_at,
-          brand, model, products_json, conversation_summary
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'TRÍ AI Humanoid Widget', 'WIDGET_HUMANOID_V1', 1, ?, 'NEW – WAITING FOR OWNER CONTACT', ?, ?, ?, ?, ?, ?)`,
-        [
-          leadId,
-          orderCustomerName,
-          flow.phone,
-          extractedEmail || customerInfo?.email || null,
-          flow.productId,
-          flow.productName,
-          flow.quantity,
-          'Đặt mua ngay',
-          convId,
-          now,
-          `Đơn đặt hàng từng bước: ${flow.productName} × ${flow.quantity} ${unit}${subtotalText}.`,
-          now,
-          prodBrand,
-          prodModel,
-          orderProductsJson,
-          orderSummary
-        ]
+      const existingOrderLead = await db.get(
+        'SELECT id FROM leads WHERE conversation_id = ? AND phone = ?',
+        [convId, flow.phone]
       );
-      flow.leadId = leadId;
-      leadCreated = {
-        id: leadId,
-        name: flow.name,
-        phone: flow.phone,
-        product: flow.productName,
-        brand: prodBrand,
-        model: prodModel,
-        products_json: orderProductsJson,
-        quantity: flow.quantity,
-        status: 'NEW – WAITING FOR OWNER CONTACT'
-      };
-      console.log(`[CRM INTEGRATION] Step-by-step Order Lead created: ${leadId} (${flow.name} - ${flow.phone})`);
-      CrmLeadService.notifyLeadToOwner({
-        db,
-        lead: {
+
+      if (!existingOrderLead) {
+        await db.run(
+          `INSERT INTO leads (
+            id, customer_name, phone, email, product_id, product_name, quantity, customer_requirement,
+            conversation_id, website_source, widget_id, consent_to_contact, created_time, lead_status, notes, updated_at,
+            brand, model, products_json, conversation_summary
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'TRÍ AI Humanoid Widget', 'WIDGET_HUMANOID_V1', 1, ?, 'NEW – WAITING FOR OWNER CONTACT', ?, ?, ?, ?, ?, ?)`,
+          [
+            leadId,
+            orderCustomerName,
+            flow.phone,
+            extractedEmail || customerInfo?.email || null,
+            flow.productId,
+            flow.productName,
+            flow.quantity,
+            'Đặt mua ngay',
+            convId,
+            now,
+            `Đơn đặt hàng từng bước: ${flow.productName} × ${flow.quantity} ${unit}${subtotalText}.`,
+            now,
+            prodBrand,
+            prodModel,
+            orderProductsJson,
+            orderSummary
+          ]
+        );
+        flow.leadId = leadId;
+        leadCreated = {
           id: leadId,
-          customer_name: orderCustomerName,
+          name: flow.name,
           phone: flow.phone,
-          email: extractedEmail || customerInfo?.email || null,
-          product_name: flow.productName,
+          product: flow.productName,
+          brand: prodBrand,
+          model: prodModel,
+          products_json: orderProductsJson,
           quantity: flow.quantity,
-          customer_requirement: 'Đặt mua ngay',
-          website_source: 'TRÍ AI Humanoid Widget',
-          conversation_summary: orderSummary,
-          notes: `Đơn đặt hàng từng bước: ${flow.productName} × ${flow.quantity} ${unit}${subtotalText}.`
-        }
-      });
+          status: 'NEW – WAITING FOR OWNER CONTACT'
+        };
+        console.log(`[CRM INTEGRATION] Step-by-step Order Lead created: ${leadId} (${flow.name} - ${flow.phone})`);
+        CrmLeadService.notifyLeadToOwner({
+          db,
+          lead: {
+            id: leadId,
+            customer_name: orderCustomerName,
+            phone: flow.phone,
+            email: extractedEmail || customerInfo?.email || null,
+            product_name: flow.productName,
+            quantity: flow.quantity,
+            customer_requirement: 'Đặt mua ngay',
+            website_source: 'TRÍ AI Humanoid Widget',
+            conversation_summary: orderSummary,
+            notes: `Đơn đặt hàng từng bước: ${flow.productName} × ${flow.quantity} ${unit}${subtotalText}.`
+          }
+        });
+      } else {
+        await db.run(
+          `UPDATE leads SET product_id = ?, product_name = ?, quantity = ?, customer_requirement = 'Đặt mua ngay', notes = ?, conversation_summary = ?, updated_at = ? WHERE id = ?`,
+          [flow.productId, flow.productName, flow.quantity, `Đơn đặt hàng từng bước: ${flow.productName} × ${flow.quantity} ${unit}${subtotalText}.`, orderSummary, now, existingOrderLead.id]
+        );
+        flow.leadId = existingOrderLead.id;
+        leadCreated = {
+          id: existingOrderLead.id,
+          name: flow.name,
+          phone: flow.phone,
+          product: flow.productName,
+          brand: prodBrand,
+          model: prodModel,
+          products_json: orderProductsJson,
+          quantity: flow.quantity,
+          status: 'NEW – WAITING FOR OWNER CONTACT'
+        };
+      }
     } else {
       flow.leadId = existingLead.id;
     }
@@ -3906,7 +3969,7 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
     }
 
     // 6. Warranty, Inventory, Delivery & Discount Objections
-    if (normMessage.includes('bao hanh') || normMessage.includes('sua chua') || normMessage.includes('loi')) {
+    if (normMessage.includes('bao hanh') || normMessage.includes('sua chua') || hasWordMatch(normMessage, 'loi') || /\b(?:bi loi|ma loi|bao loi)\b/.test(normMessage)) {
       const target = matchedFromText[0] || conversationActiveProduct || selectedProduct;
       if (target && isFoodOrBeverageProduct(target)) {
         return `${politeAskBanner}Dạ, sản phẩm **${target.name}** là mặt hàng trà/thực phẩm nên không có chính sách bảo hành điện tử như máy móc ạ. Shop cam kết **chính hãng 100%**, **date mới nhất** và hỗ trợ **đổi trả trong 7 ngày** nếu có lỗi bao bì hoặc lỗi do nhà sản xuất.\n\n${capRef} cần tìm hiểu thêm thông tin nào về sản phẩm này không ạ?`;
@@ -3919,7 +3982,7 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
       return `${politeAskBanner}Dạ, các sản phẩm máy móc, thiết bị bên tôi đều được bảo hành chính hãng từ 12 - 36 tháng; riêng các sản phẩm trà, đồ uống, thực phẩm thì cam kết 100% chính hãng, Date mới và hỗ trợ đổi trả 7 ngày nếu lỗi từ NSX. ${capRef} đang quan tâm mẫu nào để tôi gửi thông tin cụ thể ạ?`;
     }
 
-    if (normMessage.includes('con hang') || normMessage.includes('ton kho') || normMessage.includes('giao hang') || normMessage.includes('ship') || normMessage.includes('bao lau nhan')) {
+    if (normMessage.includes('con hang') || normMessage.includes('ton kho') || normMessage.includes('giao hang') || hasWordMatch(normMessage, 'ship') || normMessage.includes('bao lau nhan')) {
       return `${politeAskBanner}Dạ, bên tôi hỗ trợ giao hàng tận nơi toàn quốc. ${capRef} vui lòng để lại số điện thoại hoặc địa chỉ để ${ownerName} kiểm tra kho và báo lịch giao chính xác nhất nhé!`;
     }
 

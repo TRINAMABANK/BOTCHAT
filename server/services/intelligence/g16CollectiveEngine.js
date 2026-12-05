@@ -33,7 +33,17 @@ const FAST_EXEMPT_STAGES = new Set([
   'OWNER_AGENDA_VIEW',
   'OWNER_WEEKLY_SUMMARY',
   'OWNER_OVERDUE_VIEW',
-  'ACCESS_RESTRICTED'
+  'ACCESS_RESTRICTED',
+  'UNIFIED_MEMORY_RESOLVED',
+  'OBJECTION_HANDLING_RESOLVED',
+  'CRITICAL_THINKING_RESOLVED',
+  'DOCTOR_RESEARCH_RESOLVED',
+  'DOMAIN_EXPERT_RESOLVED',
+  'KNOWLEDGE_GRAPH_COMPATIBILITY_RESOLVED',
+  'NATURAL_HUMAN_CONVERSATION_RESOLVED',
+  'REPAIR_SERVICE_RESOLVED',
+  'MAINTENANCE_SERVICE_RESOLVED',
+  'CUSTOMER_SELLING_RESOLVED'
 ]);
 
 export class G16CollectiveEngine {
@@ -44,7 +54,7 @@ export class G16CollectiveEngine {
     const raw = String(message || '').trim().toLowerCase();
     const stage = String(res?.stage || '').toUpperCase();
 
-    if (!raw || !res?.reply || FAST_EXEMPT_STAGES.has(stage) || stage.startsWith('BLOCK_')) {
+    if (!raw || !res?.reply || FAST_EXEMPT_STAGES.has(stage) || stage.startsWith('BLOCK_') || res?.confidenceTag === 'FORMAL_QUOTATION_GENERATED') {
       return 'SYSTEM1_FAST';
     }
     if (String(res.reply).includes('/api/quotations/')) {
@@ -182,6 +192,12 @@ QUY TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM):
   static _findMatchingOwnerRule(message = '', rows = []) {
     const msgLower = String(message || '').toLowerCase();
     if (!msgLower || !Array.isArray(rows) || rows.length === 0) return null;
+    const hasWordBoundary = (haystack, needle) => {
+      const esc = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|\\s|[.,;?!:()/"'-])${esc}(?:$|\\s|[.,;?!:()/"'-])`, 'i').test(haystack);
+    };
+    const isMetaInstruction = (txt = '') => /^\s*(?:phản\s+hồi\s+như|như\s+tình\s+huống\s+số|nếu\s+trong\s+dữ\s+liệu\s+không\s+có)\b/i.test(String(txt).trim());
+
     for (const row of rows) {
       if (!String(row.procedure_name || '').startsWith('OWNER_TAUGHT_')) continue;
       const keywords = String(row.trigger_condition || '')
@@ -190,11 +206,13 @@ QUY TẮC BẮT BUỘC (KHÔNG ĐƯỢC VI PHẠM):
         .map((k) => k.trim())
         .filter((k) => k.length >= 2);
       if (keywords.length === 0) continue;
-      const hits = keywords.filter((kw) => msgLower.includes(kw)).length;
-      if (hits >= 2 || (keywords.length === 1 && hits === 1)) {
+      const hits = keywords.filter((kw) => hasWordBoundary(msgLower, kw)).length;
+      if (hits >= 2 || (keywords.length === 1 && hits === 1 && keywords[0].length >= 4)) {
         try {
           const steps = JSON.parse(row.steps_json || '[]');
-          if (Array.isArray(steps) && steps[0]) return String(steps[0]);
+          if (Array.isArray(steps) && steps[0] && !isMetaInstruction(steps[0])) {
+            return String(steps[0]);
+          }
         } catch {}
       }
     }

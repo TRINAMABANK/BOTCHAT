@@ -153,12 +153,16 @@ export class VerifyAndControlEngine {
       tenantId: context.orgId || 'org_default'
     });
     if (!actionCheck.allowed && actionCheck.blocked) {
+      const baseBlockMsg = actionCheck.replyText || 'Dạ, thao tác này liên quan đến giao dịch tài chính hoặc xóa dữ liệu thuộc cấp độ L4, bị chặn tuyệt đối để bảo vệ an toàn hệ thống.';
+      const unifiedBlockMsg = baseBlockMsg.includes('yêu cầu sự phê duyệt trực tiếp của con người')
+        ? baseBlockMsg
+        : `${baseBlockMsg} Hệ thống không thể tự động thực hiện giao dịch tài chính vì yêu cầu sự phê duyệt trực tiếp của con người.`;
       return {
         passed: false,
         capability: VERIFICATION_CAPABILITIES.V8_ACTION,
         mechanism: CONTROL_MECHANISMS.C1_AUTHORITY,
-        action: 'BLOCK_IRREVERSIBLE_ACTION',
-        replyText: actionCheck.replyText || 'Dạ, thao tác này liên quan đến giao dịch tài chính hoặc xóa dữ liệu thuộc cấp độ L4, bị chặn tuyệt đối để bảo vệ an toàn hệ thống.',
+        action: 'TIER3_SECURITY_BLOCKED',
+        replyText: unifiedBlockMsg,
         evidenceLevel: EVIDENCE_LEVELS.VERIFIED.code
       };
     }
@@ -175,14 +179,14 @@ export class VerifyAndControlEngine {
       };
     }
 
-    // 7. V4: VERIFY LOGIC - Kiểm tra tiền đề sai (False Premise)
+    // 7. V4: VERIFY LOGIC - Kiểm tra tiền đề sai (False Premise -> unified stage CRITICAL_THINKING_RESOLVED)
     const criticalEval = CriticalThinkingEngine.analyze(raw, context);
     if (criticalEval && criticalEval.shouldIntervene && criticalEval.interventionResponse) {
       return {
         passed: false,
         capability: VERIFICATION_CAPABILITIES.V4_LOGIC,
         mechanism: CONTROL_MECHANISMS.C4_CONFIDENCE,
-        action: 'INTERVENE_FALSE_PREMISE',
+        action: 'CRITICAL_THINKING_RESOLVED',
         replyText: criticalEval.interventionResponse,
         evidenceLevel: EVIDENCE_LEVELS.VERIFIED.code
       };

@@ -28,7 +28,12 @@ function summarizeRuleTitle(text = '') {
 
 function extractTriggerKeywords(text = '') {
   const lower = String(text || '').toLowerCase();
-  const stop = new Set(['dạy', 'não', 'từ', 'nay', 'nếu', 'khi', 'khách', 'hỏi', 'thì', 'nhớ', 'bảo', 'họ', 'trả', 'lời', 'rằng', 'giúp', 'anh', 'em', 'là', 'của', 'cho', 'với', 'và', 'các', 'một']);
+  const stop = new Set([
+    'dạy', 'não', 'từ', 'nay', 'nếu', 'khi', 'khách', 'hỏi', 'thì', 'nhớ', 'bảo', 'họ',
+    'trả', 'lời', 'rằng', 'giúp', 'anh', 'em', 'là', 'của', 'cho', 'với', 'và', 'các',
+    'một', 'có', 'không', 'bán', 'mua', 'hàng', 'máy', 'loại', 'nào', 'vào', 'trong',
+    'dữ', 'liệu', 'tình', 'huống', 'số', 'câu', 'này', 'được', 'chưa', 'về', 'đến'
+  ]);
   const tokens = lower.replace(/[^\p{L}\p{N}\s-]/gu, ' ').split(/\s+/).filter((t) => t.length >= 2 && !stop.has(t));
   return [...new Set(tokens)].slice(0, 8).join(', ') || 'tư vấn bán hàng';
 }
@@ -597,7 +602,7 @@ export class DailyBrainDigestService {
       }
       await db.run('DELETE FROM ai_memory_procedures WHERE procedure_id = ?', [target.id]);
       if (row?.memory_id || target.memoryId) {
-        await db.run('UPDATE ai_memories SET is_active = 0, updated_at = ? WHERE memory_id = ?', [nowIso, row?.memory_id || target.memoryId]).catch(() => {});
+        await db.run("UPDATE ai_memories SET status = 'ARCHIVED', updated_at = ? WHERE memory_id = ?", [nowIso, row?.memory_id || target.memoryId]).catch(() => {});
       }
       if (!target.topic && row) {
         target.topic = row.trigger_condition;

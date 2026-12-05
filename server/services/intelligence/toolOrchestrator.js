@@ -95,10 +95,10 @@ export class ToolOrchestrator {
         database: dbInstance || db
       });
 
-      if (resolved.status === 'NEED_CLARIFICATION') {
+      if (!resolved || !resolved.product || resolved.status === 'NEED_CLARIFICATION' || resolved.status === 'NO_ACTIVE_PRODUCT') {
         return {
           status: 'NEED_CLARIFICATION',
-          message: resolved.message,
+          message: resolved?.message || 'Dạ anh muốn lập báo giá cho sản phẩm nào ạ?',
           product: null,
           quote: null
         };

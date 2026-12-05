@@ -181,10 +181,17 @@ export class G14BioCognitiveEngine {
 
     const [recentSignals, recentEpisodes, staleMemories] = await Promise.all([
       db.all('SELECT * FROM g14_reward_signals WHERE org_id = ? ORDER BY created_at DESC LIMIT 200', [orgId]).catch(() => []),
-      db.all('SELECT * FROM ai_memory_episodes WHERE org_id = ? ORDER BY created_at DESC LIMIT 100', [orgId]).catch(() => []),
       db.all(
-        `SELECT id, content, reinforcement_count, importance_score FROM ai_memories
-         WHERE tenant_id = ? AND layer IN ('EPISODIC', 'WORKING') AND COALESCE(reinforcement_count, 1) <= 1 AND COALESCE(importance_score, 0.5) < 0.45
+        `SELECT e.* FROM ai_memory_episodes e
+         LEFT JOIN ai_memories m ON e.memory_id = m.memory_id
+         WHERE COALESCE(m.tenant_id, 'org_default') IN (?, 'org_default')
+         ORDER BY e.created_at DESC LIMIT 100`,
+        [orgId]
+      ).catch(() => []),
+      db.all(
+        `SELECT memory_id, content, reinforcement_count, confidence FROM ai_memories
+         WHERE tenant_id = ? AND status = 'ACTIVE' AND memory_type IN ('EPISODIC', 'WORKING')
+           AND COALESCE(reinforcement_count, 1) <= 1 AND COALESCE(confidence, 0.5) < 0.45
          LIMIT 50`,
         [orgId]
       ).catch(() => [])
@@ -215,7 +222,7 @@ export class G14BioCognitiveEngine {
           confidence: 0.95,
           ownerId: 'owner_tri',
           tenantId: orgId,
-          sensitivity: 'PUBLIC',
+          sensitivity: 'INTERNAL',
           extraData: {
             procedureName: procName,
             triggerCondition: topReward.context_summary || 'Tư vấn chốt đơn hiệu quả',
@@ -240,10 +247,10 @@ export class G14BioCognitiveEngine {
       negativePatternsPruned = painSignals.length;
     }
 
-    // 3. Synaptic Pruning: decay importance_score of noisy low-value memories (non-destructive soft decay)
+    // 3. Synaptic Pruning: decay confidence of noisy low-value memories (non-destructive soft decay)
     for (const mem of (staleMemories || [])) {
-      const nextScore = Math.max(0.1, Number((Number(mem.importance_score || 0.4) * 0.7).toFixed(3)));
-      await db.run('UPDATE ai_memories SET importance_score = ?, updated_at = ? WHERE id = ?', [nextScore, nowIso, mem.id]).catch(() => {});
+      const nextScore = Math.max(0.1, Number((Number(mem.confidence || 0.4) * 0.7).toFixed(3)));
+      await db.run('UPDATE ai_memories SET confidence = ?, updated_at = ? WHERE memory_id = ?', [nextScore, nowIso, mem.memory_id]).catch(() => {});
       staleMemoriesDecayed++;
     }
 

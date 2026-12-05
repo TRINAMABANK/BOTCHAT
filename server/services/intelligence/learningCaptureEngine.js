@@ -95,8 +95,16 @@ export class LearningCaptureEngine {
     }
 
     // 4. Product Not Found / Missing from Catalog
-    if (!failureReason) {
-      const isMissingNotice = /(chưa có trong dữ liệu|chưa tìm thấy trong dữ liệu|chưa tìm thấy sản phẩm|không tìm thấy|hiện chưa có|để lại số điện thoại|xin số điện thoại|liên hệ lại)/i.test(aiResponse);
+    const hasCatalogMatch = Boolean(
+      productMatch &&
+      (productMatch.tier <= 2 || productMatch.topProduct || (Array.isArray(productMatch.rankedProducts) && productMatch.rankedProducts.length > 0))
+    );
+    const isNonSalesOrMetaTurn =
+      ['SALES_OF_GOODS', 'REPAIR_SERVICE', 'MAINTENANCE_SERVICE', 'GREETING', 'WEATHER_QUERY', 'FINANCE_QUERY', 'SECRETARY_TASK', 'OWNER_DAILY_PLAN', 'SECRETARY_CRM_SUMMARY', 'GENERAL_CHAT', 'GENERAL_CONVERSATION'].includes(intentResult.primaryIntent) ||
+      /(?:hom nay nhieu nguoi|nhieu nguoi hoi mua|muon ban\b|can ban\b)/i.test(norm);
+
+    if (!failureReason && !hasCatalogMatch && !isNonSalesOrMetaTurn) {
+      const isMissingNotice = /(chưa có trong dữ liệu|chưa tìm thấy trong dữ liệu|chưa tìm thấy sản phẩm|không tìm thấy|hiện chưa có|hỗ trợ kiểm tra nguồn hàng)/i.test(aiResponse);
       const missingName = productMatch?.missingProductQuery || (stage === 'COLLECTING_PHONE' ? intentResult.slots?.productName : null);
       if (isMissingNotice || missingName || (productMatch && productMatch.tier === 3 && productMatch.similarity === 0 && intentResult.flags?.isSales)) {
         failureReason = FAILURE_REASONS.PRODUCT_NOT_FOUND;

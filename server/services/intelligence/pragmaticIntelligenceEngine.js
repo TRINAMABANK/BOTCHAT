@@ -59,7 +59,7 @@ export class PragmaticIntelligenceEngine {
     }
 
     // 2. Check Topic Switch
-    if (/(chứng khoán|cổ phiếu|vnindex|vcb|hpg|fpt|đầu tư cổ phiếu|thị trường chứng khoán)/i.test(lower)) {
+    if (/(chứng khoán|cổ phiếu|vnindex|\bvcb\b|\bhpg\b|\bfpt\b|đầu tư cổ phiếu|thị trường chứng khoán)/i.test(lower)) {
       return {
         communicativeAct: COMMUNICATIVE_ACTS.TOPIC_SWITCH,
         targetTopic: 'FINANCE_STOCK',

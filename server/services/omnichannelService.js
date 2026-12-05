@@ -241,19 +241,31 @@ export class OmnichannelService {
     });
 
     const nowIso = new Date().toISOString();
-    await db.run(
-      `INSERT INTO leads (customer_name, phone, product_name, customer_requirement, conversation_id, lead_status, notes, created_time)
-       VALUES (?, ?, ?, ?, ?, 'waiting_call', ?, ?)`,
-      [
-        callerName,
-        cleanPhone,
-        productInterest || aiRes?.recommendedProduct?.name || 'Tư vấn Hotline',
-        effectiveMsg,
-        conversationId,
-        `[${eventType}] Tự động tiếp nhận từ kênh ${channel}`,
-        nowIso
-      ]
-    ).catch(() => {});
+    const existingHotlineLead = await db.get(
+      'SELECT id FROM leads WHERE conversation_id = ? AND phone = ? LIMIT 1',
+      [conversationId, cleanPhone]
+    ).catch(() => null);
+
+    if (!existingHotlineLead) {
+      await db.run(
+        `INSERT INTO leads (customer_name, phone, product_name, customer_requirement, conversation_id, lead_status, notes, created_time)
+         VALUES (?, ?, ?, ?, ?, 'waiting_call', ?, ?)`,
+        [
+          callerName,
+          cleanPhone,
+          productInterest || aiRes?.recommendedProduct?.name || 'Tư vấn Hotline',
+          effectiveMsg,
+          conversationId,
+          `[${eventType}] Tự động tiếp nhận từ kênh ${channel}`,
+          nowIso
+        ]
+      ).catch(() => {});
+    } else {
+      await db.run(
+        `UPDATE leads SET lead_status = 'waiting_call', notes = COALESCE(notes, '') || ? WHERE id = ?`,
+        [` | [${eventType}] ${channel}`, existingHotlineLead.id]
+      ).catch(() => {});
+    }
 
     // Register Tier-1 scheduled callback reminder + persist notification
     AutonomyApprovalEngine.registerPendingAction(conversationId, {

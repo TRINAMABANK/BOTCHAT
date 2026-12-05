@@ -76,7 +76,7 @@ export class LearningIngestionEngine {
       extractedContent = (textContent || fileBuffer?.toString('utf8') || '').trim();
     } else if (sourceType === 'WEBSITE' && sourceUrl) {
       // Security Check: Block SSRF attempts
-      if (!isSafePublicUrl(sourceUrl)) {
+      if (!(await isSafePublicUrl(sourceUrl))) {
         throw new Error('URL website không hợp lệ hoặc bị chặn vì lý do bảo mật mạng nội bộ (SSRF Protection).');
       }
       try {
@@ -111,20 +111,24 @@ export class LearningIngestionEngine {
     let conflictFlag = 0;
     let conflictNotes = null;
     try {
+      const hasSpecificTopic = relatedTopic && relatedTopic !== 'general';
       const existingEntries = await db.all(`
-        SELECT id, standard_question, standard_answer 
+        SELECT id, standard_question, standard_answer, related_product_name 
         FROM learning_knowledge_entries 
         WHERE approval_status = 'APPROVED' AND is_active = 1
           AND (org_id = ? OR org_id = 'default')
           AND (
-            related_topic = ? 
+            (? = 1 AND related_topic = ?)
             OR (related_product_name IS NOT NULL AND related_product_name = ?)
           )
         LIMIT 5
-      `, [orgId, relatedTopic, relatedProductName]);
+      `, [orgId, hasSpecificTopic ? 1 : 0, relatedTopic || '', relatedProductName || '']);
 
       if (existingEntries && existingEntries.length > 0) {
         for (const ex of existingEntries) {
+          if (relatedProductName && ex.related_product_name && ex.related_product_name !== relatedProductName) {
+            continue;
+          }
           // If answer is substantially different, flag as potential conflict for Admin review
           if (ex.standard_answer && ex.standard_answer.trim() !== finalAnswer.trim()) {
             conflictFlag = 1;
@@ -730,24 +734,32 @@ export class LearningIngestionEngine {
       'hinh', 'hình', 'nhu', 'như', 'mon', 'món', 'thu', 'thứ', 'cai', 'cái', 'chiec', 'chiếc'
     ]);
 
+    const hasWordBoundary = (haystack, needle) => {
+      if (!haystack || !needle) return false;
+      const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`, 'i').test(haystack);
+    };
+
     const BRANDS = ['panasonic', 'nec', 'lenovo', 'brother', 'samsung', 'canon', 'apple', 'dell', 'hp', 'avision', 'silicon'];
-    const queryBrand = BRANDS.find(b => cleanQuery.includes(b));
+    const queryBrand = BRANDS.find(b => hasWordBoundary(cleanQuery, b));
 
     const queryWords = cleanQuery.split(/\s+/).filter(w => w.length >= 2);
     const queryWordSet = new Set(queryWords);
     const qConcrete = queryWords.filter(w => !STOPWORDS.has(w) && !GENERIC_NON_SUBJECT_WORDS.has(w));
     const qConcreteSet = new Set(qConcrete);
+    const queryModelCode = qConcrete.find(t => /\d/.test(t) && /[a-z]/i.test(t));
 
     // Direct and concrete-subject overlap matching
     for (const e of entries) {
       const qNorm = (e.standard_question || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
-      const entryBrand = BRANDS.find(b => qNorm.includes(b) || (e.related_product_name && e.related_product_name.toLowerCase().includes(b)));
+      const prodLower = e.related_product_name ? e.related_product_name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim() : '';
+      const entryBrand = BRANDS.find(b => hasWordBoundary(qNorm, b) || hasWordBoundary(prodLower, b));
 
       // If both have brand or query mentions a brand, they must match!
       if (queryBrand && entryBrand && queryBrand !== entryBrand) {
         continue;
       }
-      if (entryBrand && !queryBrand && !cleanQuery.includes(entryBrand)) {
+      if (entryBrand && !queryBrand && !hasWordBoundary(cleanQuery, entryBrand)) {
         // Entry is specifically about a brand that query does not mention
         continue;
       }
@@ -768,27 +780,29 @@ export class LearningIngestionEngine {
         continue;
       }
 
-      const concreteHits = eConcrete.filter(t => qConcreteSet.has(t) || cleanQuery.includes(t)).length;
+      // Pre-substring guard: mismatched model code (entry has one query lacks, or query has alphanumeric model entry lacks)
+      if (modelCode && !hasWordBoundary(cleanQuery, modelCode)) {
+        continue;
+      }
+      if (queryModelCode && !hasWordBoundary(qNorm, queryModelCode) && !hasWordBoundary(prodLower, queryModelCode)) {
+        continue;
+      }
+
+      const concreteHits = eConcrete.filter(t => qConcreteSet.has(t) || hasWordBoundary(cleanQuery, t)).length;
       const entryConcreteRatio = concreteHits / eConcrete.length;
       const queryConcreteRatio = qConcrete.length > 0 ? (concreteHits / qConcrete.length) : 0;
 
-      if (qNorm && cleanQuery.includes(qNorm) && entryConcreteRatio >= 0.6 && (qConcrete.length === 0 || queryConcreteRatio >= 0.5)) {
+      if (qNorm && hasWordBoundary(cleanQuery, qNorm) && entryConcreteRatio >= 0.6 && (qConcrete.length === 0 || queryConcreteRatio >= 0.5)) {
         return e;
       }
-      if (qNorm && qNorm.includes(cleanQuery) && queryWords.length >= 3 && cleanQuery.length >= qNorm.length * 0.75 && queryConcreteRatio >= 0.6) {
+      if (qNorm && hasWordBoundary(qNorm, cleanQuery) && queryWords.length >= 3 && cleanQuery.length >= qNorm.length * 0.75 && queryConcreteRatio >= 0.6) {
         return e;
       }
-      if (e.related_product_name) {
-        const prodNorm = e.related_product_name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
-        if (prodNorm && cleanQuery.includes(prodNorm)) {
-          return e;
-        }
+      if (prodLower && hasWordBoundary(cleanQuery, prodLower)) {
+        return e;
       }
 
       // Concrete topic overlap matching for natural paraphrased queries
-      if (modelCode && !cleanQuery.includes(modelCode)) {
-        continue;
-      }
       if ((concreteHits >= 2 && entryConcreteRatio >= 0.6 && queryConcreteRatio >= 0.5) ||
           (eConcrete.length === 1 && concreteHits === 1 && queryConcreteRatio >= 0.5)) {
         return e;
