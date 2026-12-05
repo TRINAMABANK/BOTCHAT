@@ -250,8 +250,8 @@ export const HumanoidChatCard = ({
       {/* RIGHT SUB-COLUMN: HỘI THOẠI TƯ VẤN (~58% width) */}
       <div className="flex flex-col flex-1 min-w-0 min-h-[340px] relative z-10">
         {/* Action controls bar (label hidden per Owner UI preference) */}
-        <div className="flex items-center justify-end pb-2.5 mb-2 border-b border-cyan-500/20">
-          <div className="flex items-center space-x-1.5">
+        <div className="flex items-center justify-end pb-2 sm:pb-2.5 mb-2 border-b border-cyan-500/20">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             {isStreaming && onSkipStreaming && (
               <button
                 type="button"

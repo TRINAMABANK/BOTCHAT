@@ -753,40 +753,40 @@ export const OwnerDashboard = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in">
-      {/* EXPANDED FULL-WIDTH MODAL CONTAINER: RỘNG RÃI & SẮC NÉT */}
-      <div className="relative w-[98vw] max-w-[1600px] h-[95vh] bg-[#07132c] border-2 border-cyan-500/50 rounded-3xl shadow-[0_0_80px_rgba(0,240,255,0.3)] flex flex-col overflow-hidden text-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-3 md:p-4 bg-black/85 backdrop-blur-md animate-fade-in">
+      {/* EXPANDED FULL-WIDTH MODAL CONTAINER: RESPONSIVE MOBILE / TABLET / DESKTOP */}
+      <div className="relative w-full h-[100dvh] sm:w-[98vw] max-w-[1600px] sm:h-[95dvh] bg-[#07132c] border-0 sm:border-2 border-cyan-500/50 rounded-none sm:rounded-3xl shadow-[0_0_80px_rgba(0,240,255,0.3)] flex flex-col overflow-hidden text-slate-100">
         
         {/* 1. TOP HEADER */}
-        <div className="flex items-center justify-between px-6 py-4 bg-[#091b3e] border-b border-cyan-500/30 flex-shrink-0">
-          <div className="flex items-center space-x-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-slate-950 font-bold shadow-lg shadow-cyan-500/30">
-              <Shield size={24} />
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 sm:px-6 py-3 sm:py-4 bg-[#091b3e] border-b border-cyan-500/30 flex-shrink-0">
+          <div className="flex items-center space-x-2.5 sm:space-x-3.5 min-w-0">
+            <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-cyan-500 to-blue-600 flex items-center justify-center text-slate-950 font-bold shadow-lg shadow-cyan-500/30 flex-shrink-0">
+              <Shield size={20} className="sm:w-6 sm:h-6" />
             </div>
-            <div>
-              <div className="flex items-center space-x-2.5">
-                <h1 className="text-xl font-black text-white font-display tracking-wide">
-                  OWNER DASHBOARD • BẢNG QUẢN TRỊ CHỦ NHÂN
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
+                <h1 className="text-sm sm:text-xl font-black text-white font-display tracking-wide truncate">
+                  OWNER DASHBOARD
                 </h1>
-                <span className="text-xs px-3 py-1 rounded-full bg-cyan-950 text-cyan-300 border border-cyan-400 font-mono font-bold shadow-xs">
+                <span className="hidden md:inline-block text-xs px-3 py-1 rounded-full bg-cyan-950 text-cyan-300 border border-cyan-400 font-mono font-bold shadow-xs">
                   TRÍ AI CRM • v1.0
                 </span>
               </div>
-              <p className="text-xs text-slate-300 mt-0.5 font-medium">
-                Chủ nhân: <strong className="text-white font-bold">{settings.owner_name || 'Quang Nhựt Trí'}</strong> • Hotline: <span className="text-amber-400 font-bold font-mono text-sm">{settings.hotline || '0982441446'}</span>
+              <p className="text-[11px] sm:text-xs text-slate-300 mt-0.5 font-medium truncate">
+                <strong className="text-white font-bold">{settings.owner_name || 'Quang Nhựt Trí'}</strong> • <span className="text-amber-400 font-bold font-mono">{settings.hotline || '0982441446'}</span>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center space-x-2.5">
+          <div className="flex items-center space-x-1.5 sm:space-x-2.5 flex-shrink-0">
             <button
               onClick={fetchData}
               disabled={loading}
-              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-[#0c244d] hover:bg-[#12336c] text-cyan-200 border border-cyan-500/40 font-bold text-xs transition-colors shadow-sm"
+              className="flex items-center space-x-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#0c244d] hover:bg-[#12336c] text-cyan-200 border border-cyan-500/40 font-bold text-xs transition-colors shadow-sm"
               title="Làm mới dữ liệu"
             >
-              <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-              <span>Làm mới</span>
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+              <span className="hidden sm:inline">Làm mới</span>
             </button>
             <button
               onClick={() => {
@@ -799,18 +799,18 @@ export const OwnerDashboard = ({
                 if (onLogout) onLogout();
                 if (onClose) onClose();
               }}
-              className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-red-950/70 hover:bg-red-900 text-rose-300 border border-rose-500/50 font-bold text-xs transition-colors shadow-sm"
+              className="flex items-center space-x-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-red-950/70 hover:bg-red-900 text-rose-300 border border-rose-500/50 font-bold text-xs transition-colors shadow-sm"
               title="Đăng xuất khỏi Bảng Quản trị"
             >
-              <LogOut size={15} />
+              <LogOut size={14} />
               <span>Đăng xuất</span>
             </button>
             <button
               onClick={onClose}
-              className="p-2 rounded-xl bg-slate-800 hover:bg-rose-900/80 text-slate-300 hover:text-white transition-colors border border-slate-700"
+              className="p-1.5 sm:p-2 rounded-xl bg-slate-800 hover:bg-rose-900/80 text-slate-300 hover:text-white transition-colors border border-slate-700"
               title="Đóng bảng quản trị"
             >
-              <X size={20} />
+              <X size={18} className="sm:w-5 sm:h-5" />
             </button>
           </div>
         </div>
@@ -826,76 +826,76 @@ export const OwnerDashboard = ({
           </div>
         )}
 
-        {/* 2. KPI STATS BAR (CLEAR, HIGH CONTRAST, BIG NUMBERS) */}
+        {/* 2. KPI STATS BAR (MOBILE HORIZONTAL STRIP + TABLET/DESKTOP GRID) */}
         {stats && (
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 p-4 bg-[#061026] border-b border-cyan-500/20 text-xs flex-shrink-0">
+          <div className="flex overflow-x-auto sm:grid sm:grid-cols-4 lg:grid-cols-7 gap-2 sm:gap-3 p-2.5 sm:p-4 bg-[#061026] border-b border-cyan-500/20 text-xs flex-shrink-0 no-scrollbar">
             {/* Stat 1 */}
-            <div className="p-3 rounded-2xl bg-[#0a214d]/90 border border-cyan-500/40 flex flex-col justify-between shadow-sm">
-              <span className="text-cyan-200 text-xs font-semibold flex items-center space-x-1.5">
-                <Users size={14} className="text-cyan-400" />
+            <div className="min-w-[118px] sm:min-w-0 flex-shrink-0 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-[#0a214d]/90 border border-cyan-500/40 flex flex-col justify-between shadow-sm">
+              <span className="text-cyan-200 text-[11px] sm:text-xs font-semibold flex items-center space-x-1.5">
+                <Users size={13} className="text-cyan-400" />
                 <span>Tổng Leads</span>
               </span>
-              <strong className="text-2xl font-black text-cyan-300 font-display mt-1">{stats.totalLeads}</strong>
+              <strong className="text-lg sm:text-2xl font-black text-cyan-300 font-display mt-0.5 sm:mt-1">{stats.totalLeads}</strong>
             </div>
 
             {/* Stat 2 */}
-            <div className="p-3 rounded-2xl bg-[#0d2a5e]/90 border border-blue-400/50 flex flex-col justify-between shadow-sm">
-              <span className="text-blue-200 text-xs font-semibold flex items-center space-x-1.5">
-                <Clock size={14} className="text-blue-400" />
+            <div className="min-w-[118px] sm:min-w-0 flex-shrink-0 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-[#0d2a5e]/90 border border-blue-400/50 flex flex-col justify-between shadow-sm">
+              <span className="text-blue-200 text-[11px] sm:text-xs font-semibold flex items-center space-x-1.5">
+                <Clock size={13} className="text-blue-400" />
                 <span>Khách mới</span>
               </span>
-              <strong className="text-2xl font-black text-blue-300 font-display mt-1">{stats.newLeads}</strong>
+              <strong className="text-lg sm:text-2xl font-black text-blue-300 font-display mt-0.5 sm:mt-1">{stats.newLeads}</strong>
             </div>
 
             {/* Stat 3 */}
-            <div className="p-3 rounded-2xl bg-[#332107]/90 border border-amber-400/50 flex flex-col justify-between shadow-sm">
-              <span className="text-amber-200 text-xs font-semibold flex items-center space-x-1.5">
-                <PhoneCall size={14} className="text-amber-400" />
+            <div className="min-w-[112px] sm:min-w-0 flex-shrink-0 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-[#332107]/90 border border-amber-400/50 flex flex-col justify-between shadow-sm">
+              <span className="text-amber-200 text-[11px] sm:text-xs font-semibold flex items-center space-x-1.5">
+                <PhoneCall size={13} className="text-amber-400" />
                 <span>Chờ gọi</span>
               </span>
-              <strong className="text-2xl font-black text-amber-300 font-display mt-1">{stats.waitingCall}</strong>
+              <strong className="text-lg sm:text-2xl font-black text-amber-300 font-display mt-0.5 sm:mt-1">{stats.waitingCall}</strong>
             </div>
 
             {/* Stat 4 */}
-            <div className="p-3 rounded-2xl bg-[#062e1c]/90 border border-emerald-400/50 flex flex-col justify-between shadow-sm">
-              <span className="text-emerald-200 text-xs font-semibold flex items-center space-x-1.5">
-                <CheckCircle size={14} className="text-emerald-400" />
+            <div className="min-w-[118px] sm:min-w-0 flex-shrink-0 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-[#062e1c]/90 border border-emerald-400/50 flex flex-col justify-between shadow-sm">
+              <span className="text-emerald-200 text-[11px] sm:text-xs font-semibold flex items-center space-x-1.5">
+                <CheckCircle size={13} className="text-emerald-400" />
                 <span>Đã liên hệ</span>
               </span>
-              <strong className="text-2xl font-black text-emerald-300 font-display mt-1">{stats.contacted}</strong>
+              <strong className="text-lg sm:text-2xl font-black text-emerald-300 font-display mt-0.5 sm:mt-1">{stats.contacted}</strong>
             </div>
 
             {/* Stat 5 */}
-            <div className="p-3 rounded-2xl bg-[#330f1d]/90 border border-rose-400/50 flex flex-col justify-between shadow-sm">
-              <span className="text-rose-200 text-xs font-semibold flex items-center space-x-1.5">
-                <Flame size={14} className="text-rose-400" />
+            <div className="min-w-[126px] sm:min-w-0 flex-shrink-0 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-[#330f1d]/90 border border-rose-400/50 flex flex-col justify-between shadow-sm">
+              <span className="text-rose-200 text-[11px] sm:text-xs font-semibold flex items-center space-x-1.5">
+                <Flame size={13} className="text-rose-400" />
                 <span>Quan tâm cao</span>
               </span>
-              <strong className="text-2xl font-black text-rose-300 font-display mt-1">{stats.highInterest}</strong>
+              <strong className="text-lg sm:text-2xl font-black text-rose-300 font-display mt-0.5 sm:mt-1">{stats.highInterest}</strong>
             </div>
 
             {/* Stat 6 */}
-            <div className="p-3 rounded-2xl bg-[#291147]/90 border border-purple-400/50 flex flex-col justify-between shadow-sm">
-              <span className="text-purple-200 text-xs font-semibold flex items-center space-x-1.5">
-                <ShoppingCart size={14} className="text-purple-400" />
+            <div className="min-w-[122px] sm:min-w-0 flex-shrink-0 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-[#291147]/90 border border-purple-400/50 flex flex-col justify-between shadow-sm">
+              <span className="text-purple-200 text-[11px] sm:text-xs font-semibold flex items-center space-x-1.5">
+                <ShoppingCart size={13} className="text-purple-400" />
                 <span>Yêu cầu mua</span>
               </span>
-              <strong className="text-2xl font-black text-purple-300 font-display mt-1">{stats.buyRequests}</strong>
+              <strong className="text-lg sm:text-2xl font-black text-purple-300 font-display mt-0.5 sm:mt-1">{stats.buyRequests}</strong>
             </div>
 
             {/* Stat 7 */}
-            <div className="p-3 rounded-2xl bg-[#2d2906]/90 border border-yellow-400/50 flex flex-col justify-between shadow-sm col-span-2 md:col-span-1">
-              <span className="text-yellow-200 text-xs font-semibold flex items-center space-x-1.5">
-                <TrendingUp size={14} className="text-yellow-400" />
+            <div className="min-w-[116px] sm:min-w-0 flex-shrink-0 p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-[#2d2906]/90 border border-yellow-400/50 flex flex-col justify-between shadow-sm">
+              <span className="text-yellow-200 text-[11px] sm:text-xs font-semibold flex items-center space-x-1.5">
+                <TrendingUp size={13} className="text-yellow-400" />
                 <span>Chuyển đổi</span>
               </span>
-              <strong className="text-2xl font-black text-yellow-300 font-display mt-1">{stats.conversionRate}</strong>
+              <strong className="text-lg sm:text-2xl font-black text-yellow-300 font-display mt-0.5 sm:mt-1">{stats.conversionRate}</strong>
             </div>
           </div>
         )}
 
         {/* 3. TAB NAVIGATION */}
-        <div className="flex items-center space-x-2 px-4 sm:px-6 pt-3 bg-[#081735] border-b border-cyan-500/20 text-xs flex-shrink-0 overflow-x-auto whitespace-nowrap scrollbar-thin scrollbar-thumb-cyan-500/30">
+        <div className="flex items-center space-x-1.5 sm:space-x-2 px-2.5 sm:px-6 pt-2 sm:pt-3 bg-[#081735] border-b border-cyan-500/20 text-xs flex-shrink-0 overflow-x-auto whitespace-nowrap scrollbar-thin scrollbar-thumb-cyan-500/30">
           <button
             onClick={() => setActiveTab('leads')}
             className={`flex items-center space-x-2 px-5 py-3 rounded-t-2xl font-bold transition-all text-xs sm:text-sm ${
@@ -1030,7 +1030,7 @@ export const OwnerDashboard = ({
         </div>
 
         {/* 4. TAB CONTENT BODY */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 custom-scrollbar bg-[#050c1f]">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-5 md:p-6 custom-scrollbar bg-[#050c1f]">
           {/* TAB 1: LEADS MANAGEMENT */}
           {activeTab === 'leads' && (
             <div className="space-y-4">
@@ -1111,8 +1111,111 @@ export const OwnerDashboard = ({
                 </div>
               </div>
 
-              {/* Leads Table - THẤY HẾT Ô GRID, XUỐNG DÒNG, KHÔNG CUỘN NGANG */}
-              <div className="w-full rounded-2xl border-2 border-cyan-500/30 bg-[#071530] shadow-xl overflow-hidden">
+              {/* Leads Mobile Card List (< md / Phone) */}
+              <div className="md:hidden space-y-3">
+                {leads.length === 0 ? (
+                  <div className="p-6 rounded-2xl border border-cyan-400/40 bg-[#081b3e] text-center space-y-3">
+                    <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-tr from-cyan-400 to-blue-600 flex items-center justify-center text-slate-950 font-black">
+                      <Bot size={24} />
+                    </div>
+                    <h3 className="text-sm font-black text-white">TRÍ AI ROBOT ĐANG TRỰC CHIẾN 24/7</h3>
+                    <p className="text-xs text-slate-300">Khách để lại SĐT hoặc yêu cầu gọi lại sẽ lập tức hiển thị tại đây.</p>
+                  </div>
+                ) : (
+                  leads.map((ld) => (
+                    <div key={`mob_lead_${ld.id}`} className="p-3.5 rounded-2xl border border-cyan-500/35 bg-[#071530] space-y-2.5 shadow-md">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={selectedLeadIds.includes(ld.id)}
+                            onChange={() => toggleSelectOne(ld.id, setSelectedLeadIds)}
+                            className="mt-1 w-4 h-4 rounded accent-cyan-400 cursor-pointer flex-shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-white text-sm truncate">
+                              {ld.customer_name && ld.customer_name !== 'Quý Khách' && ld.customer_name !== 'Quý khách' ? ld.customer_name : (ld.phone ? `Khách ${ld.phone}` : 'Khách hàng')}
+                            </div>
+                            <a href={`tel:${ld.phone}`} className="font-mono font-bold text-cyan-300 text-xs block mt-0.5">
+                              📞 {ld.phone || 'Chưa có SĐT'}
+                            </a>
+                          </div>
+                        </div>
+                        <div className="text-right font-mono text-[10px] text-slate-400 flex-shrink-0">
+                          <div className="text-cyan-300 font-bold">
+                            {new Date(ld.created_time).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                          <div>{new Date(ld.created_time).toLocaleDateString('vi-VN')}</div>
+                        </div>
+                      </div>
+
+                      <div
+                        onClick={() => setSelectedLeadDetail(ld)}
+                        className="p-2.5 rounded-xl bg-[#0a1f44]/80 border border-cyan-500/20 text-xs text-slate-100 cursor-pointer"
+                      >
+                        <div className="font-semibold text-white">
+                          {ld.product_name && ld.product_name !== 'Sản phẩm tổng quan' ? ld.product_name : 'Chưa xác định sản phẩm'}
+                        </div>
+                        <div className="text-[11px] text-cyan-200/80 mt-1">
+                          Nhu cầu: {ld.customer_requirement || 'Tư vấn'}
+                        </div>
+                      </div>
+
+                      <select
+                        value={ld.lead_status}
+                        onChange={(e) => handleUpdateLeadStatus(ld.id, e.target.value)}
+                        className="w-full bg-[#0b2046] border border-cyan-500/40 text-xs font-bold rounded-xl px-3 py-2 text-white outline-none"
+                      >
+                        <option value="Mới tiếp nhận">Mới tiếp nhận</option>
+                        <option value="Chờ liên hệ">Chờ liên hệ</option>
+                        <option value="Đang sắp xếp khảo sát">Đang sắp xếp khảo sát</option>
+                        <option value="Đã khảo sát">Đã khảo sát</option>
+                        <option value="Đang lập báo giá">Đang lập báo giá</option>
+                        <option value="Đã gửi báo giá">Đã gửi báo giá</option>
+                        <option value="Khách đồng ý">Khách đồng ý</option>
+                        <option value="Không thực hiện">Không thực hiện</option>
+                        <option value="Đã hoàn thành">Đã hoàn thành</option>
+                        <option value="NEW – WAITING FOR OWNER CONTACT">Mới - Chờ gọi (Cũ)</option>
+                        <option value="WAITING_CALL">Đang chờ gọi</option>
+                        <option value="CONTACTED">Đã liên hệ</option>
+                        <option value="HIGH_INTEREST">Quan tâm cao</option>
+                        <option value="CLOSED">Đóng / Hoàn thành</option>
+                      </select>
+
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        <button type="button" onClick={() => setSelectedLeadDetail(ld)} className="flex-1 min-w-[68px] py-1.5 px-2 rounded-lg bg-teal-600 text-white text-[11px] font-bold">
+                          Chi tiết
+                        </button>
+                        {ld.phone && (
+                          <a href={`tel:${ld.phone}`} className="flex-1 min-w-[58px] py-1.5 px-2 rounded-lg bg-emerald-600 text-white text-[11px] font-bold text-center">
+                            Gọi
+                          </a>
+                        )}
+                        {ld.phone && (
+                          <a href={`https://zalo.me/${ld.phone}`} target="_blank" rel="noreferrer" className="flex-1 min-w-[54px] py-1.5 px-2 rounded-lg bg-blue-600 text-white text-[11px] font-bold text-center">
+                            Zalo
+                          </a>
+                        )}
+                        {ld.conversation_id && (
+                          <button type="button" onClick={() => handleViewConversation(ld.conversation_id, ld)} className="flex-1 min-w-[56px] py-1.5 px-2 rounded-lg bg-purple-600 text-white text-[11px] font-bold">
+                            Chat
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => requestDeleteConfirmation({ entity: 'lead', mode: 'single', item: ld })}
+                          className="py-1.5 px-2.5 rounded-lg bg-rose-600/90 text-white text-[11px] font-bold"
+                        >
+                          Xóa
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Leads Table - Desktop / Tablet (>= md) */}
+              <div className="hidden md:block w-full rounded-2xl border-2 border-cyan-500/30 bg-[#071530] shadow-xl overflow-hidden">
                 <table className="w-full text-left text-xs sm:text-sm text-slate-200 table-fixed border-collapse">
                   <colgroup>
                     <col className="w-[4%]" />
@@ -1517,8 +1620,86 @@ export const OwnerDashboard = ({
                 </div>
               </div>
 
-              {/* Products Table - THẤY HẾT Ô GRID, XUỐNG DÒNG, KHÔNG CUỘN NGANG */}
-              <div className="w-full rounded-2xl border-2 border-cyan-500/30 bg-[#071530] shadow-xl overflow-hidden">
+              {/* Products Mobile Card List (< md / Phone) */}
+              <div className="md:hidden space-y-3">
+                {filteredProducts.length === 0 ? (
+                  <div className="p-8 rounded-2xl border border-cyan-500/30 bg-[#071530] text-center text-slate-400 text-xs">
+                    {searchProduct ? `Không tìm thấy sản phẩm nào khớp với "${searchProduct}".` : 'Chưa có sản phẩm nào trong danh mục.'}
+                  </div>
+                ) : (
+                  filteredProducts.map((p) => (
+                    <div key={`mob_prod_${p.id}`} className="p-3.5 rounded-2xl border border-cyan-500/30 bg-[#071530] flex gap-3 shadow-md">
+                      <div className="flex flex-col items-center gap-1.5 flex-shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={selectedProductIds.includes(p.id)}
+                          onChange={() => toggleSelectOne(p.id, setSelectedProductIds)}
+                          className="w-4 h-4 rounded accent-cyan-400 cursor-pointer self-start"
+                        />
+                        <img
+                          src={p.image_url}
+                          alt={p.name}
+                          className="w-16 h-16 rounded-xl object-cover bg-slate-950 border border-cyan-500/40"
+                        />
+                        <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-[#0a1f44] text-cyan-300 border border-cyan-500/40 cursor-pointer">
+                          <Upload className="w-3 h-3" />
+                          <span>{uploadingProductId === p.id ? 'Đang tải' : 'Đổi ảnh'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingProductId === p.id}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) handleUpdateProductImage(p.id, file);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                      <div className="flex-1 min-w-0 flex flex-col justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap gap-1 mb-1">
+                            <span className="px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-300 border border-cyan-500/30 text-[10px] font-bold">
+                              {p.field}
+                            </span>
+                            {p.group_name && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]">
+                                {p.group_name}
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-bold text-white text-xs leading-snug break-words">{p.name}</div>
+                          <div className="font-extrabold text-[#ff3864] font-display text-sm mt-1">
+                            {p.price_formatted || `${(p.price || 0).toLocaleString('vi-VN')} ₫`}
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditProduct(p)}
+                            className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-cyan-600 text-white font-bold text-xs"
+                          >
+                            <Edit size={12} />
+                            <span>Sửa</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => requestDeleteConfirmation({ entity: 'product', mode: 'single', item: p })}
+                            className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-rose-600/90 text-white font-bold text-xs"
+                          >
+                            <Trash2 size={12} />
+                            <span>Xóa</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Products Table - Desktop / Tablet (>= md) */}
+              <div className="hidden md:block w-full rounded-2xl border-2 border-cyan-500/30 bg-[#071530] shadow-xl overflow-hidden">
                 <table className="w-full text-left text-xs sm:text-sm text-slate-200 table-fixed border-collapse">
                   <colgroup>
                     <col className="w-[4%]" />

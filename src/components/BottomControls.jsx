@@ -233,14 +233,14 @@ export const BottomControls = ({
         />
         <form
           onSubmit={handleSubmit}
-          className={`w-full flex items-center space-x-2.5 px-4 py-2.5 rounded-full bg-[#06122d]/95 border transition-all backdrop-blur-xl ${
+          className={`w-full flex items-center space-x-1.5 sm:space-x-2.5 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-full bg-[#06122d]/95 border transition-all backdrop-blur-xl ${
             isListening
               ? 'border-rose-500/80 shadow-[0_0_25px_rgba(244,63,94,0.35)]'
               : 'border-cyan-500/50 shadow-[0_0_20px_rgba(0,240,255,0.22)] focus-within:border-cyan-400 focus-within:shadow-[0_0_25px_rgba(0,240,255,0.4)]'
           }`}
         >
           {/* Message Icon */}
-          <div className="w-8 h-8 rounded-full bg-cyan-950/70 border border-cyan-500/40 flex items-center justify-center text-cyan-300 flex-shrink-0 shadow-inner">
+          <div className="hidden sm:flex w-8 h-8 rounded-full bg-cyan-950/70 border border-cyan-500/40 items-center justify-center text-cyan-300 flex-shrink-0 shadow-inner">
             <MessageSquare size={15} />
           </div>
 
@@ -255,7 +255,7 @@ export const BottomControls = ({
             onPaste={handlePaste}
             placeholder={placeholderText}
             disabled={isThinking || isStreaming}
-            className="flex-1 bg-transparent text-xs sm:text-sm text-slate-100 placeholder-slate-400 outline-none"
+            className="flex-1 min-w-0 bg-transparent text-base sm:text-sm text-slate-100 placeholder-slate-400 outline-none"
           />
 
           {/* Attachment Icon (G15 Vision + G26 PDF/Video) */}
@@ -300,11 +300,11 @@ export const BottomControls = ({
             <button
               type="button"
               onClick={onOpenVoiceAssistant}
-              className="flex items-center space-x-1 px-2.5 py-1.5 rounded-full bg-gradient-to-r from-emerald-500/25 to-cyan-500/25 hover:from-emerald-500/40 hover:to-cyan-500/40 text-emerald-200 border border-emerald-400/65 text-[11px] font-bold flex-shrink-0 transition-all shadow-[0_0_12px_rgba(16,185,129,0.3)] cursor-pointer"
+              className="flex items-center space-x-1 px-2 sm:px-2.5 py-1.5 rounded-full bg-gradient-to-r from-emerald-500/25 to-cyan-500/25 hover:from-emerald-500/40 hover:to-cyan-500/40 text-emerald-200 border border-emerald-400/65 text-[11px] font-bold flex-shrink-0 transition-all shadow-[0_0_12px_rgba(16,185,129,0.3)] cursor-pointer"
               title="Voice Assistant 1.0 – Đàm thoại trực tiếp với Bộ Não TRÍ AI (Admin)"
             >
               <Radio size={13} className="text-emerald-300 animate-pulse" />
-              <span className="hidden sm:inline">Đàm thoại</span>
+              <span>Đàm thoại</span>
             </button>
           )}
 
@@ -312,7 +312,7 @@ export const BottomControls = ({
           <button
             type="submit"
             disabled={(!inputText.trim() && !attachedImage) || isThinking || isStreaming || isListening}
-            className="flex items-center space-x-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-bold text-xs sm:text-sm shadow-[0_0_15px_rgba(0,240,255,0.4)] disabled:opacity-40 disabled:cursor-not-allowed transition-all flex-shrink-0 active:scale-95"
+            className="flex items-center space-x-1 sm:space-x-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full bg-gradient-to-r from-cyan-400 via-sky-400 to-blue-500 hover:from-cyan-300 hover:to-blue-400 text-slate-950 font-bold text-xs sm:text-sm shadow-[0_0_15px_rgba(0,240,255,0.4)] disabled:opacity-40 disabled:cursor-not-allowed transition-all flex-shrink-0 active:scale-95"
           >
             <Send size={13} className="fill-slate-950" />
             <span>Gửi</span>

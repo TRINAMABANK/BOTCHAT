@@ -443,13 +443,13 @@ export const VoiceAssistantModal = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#020816]/90 backdrop-blur-xl animate-fade-in">
-      <div className="relative w-full max-w-2xl rounded-[30px] bg-gradient-to-b from-[#07183a] via-[#051029] to-[#030917] border border-cyan-400/50 shadow-[0_0_70px_rgba(0,240,255,0.22)] p-5 sm:p-7 text-slate-100 overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-[#020816]/90 backdrop-blur-xl animate-fade-in">
+      <div className="relative w-full max-w-2xl max-h-[94dvh] overflow-y-auto rounded-2xl sm:rounded-[30px] bg-gradient-to-b from-[#07183a] via-[#051029] to-[#030917] border border-cyan-400/50 shadow-[0_0_70px_rgba(0,240,255,0.22)] p-4 sm:p-7 text-slate-100">
         {/* Ambient glow */}
         <div className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-80 rounded-full bg-cyan-500/15 blur-3xl" />
 
         {/* Header */}
-        <div className="relative z-10 flex items-center justify-between gap-2 pb-4 border-b border-cyan-500/20">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 pb-3 sm:pb-4 border-b border-cyan-500/20">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-emerald-500/30 to-cyan-500/30 border border-cyan-400/70 flex items-center justify-center text-cyan-200 shadow-[0_0_18px_rgba(0,240,255,0.35)]">
               <Radio size={19} className={stage === 'listening' || stage === 'speaking' ? 'animate-pulse text-emerald-300' : ''} />
@@ -489,16 +489,16 @@ export const VoiceAssistantModal = ({
         </div>
 
         {/* Central Circular Avatar + Pulsing Halo Orb */}
-        <div className="relative z-10 flex flex-col items-center justify-center my-6">
+        <div className="relative z-10 flex flex-col items-center justify-center my-4 sm:my-6">
           <button
             type="button"
             onClick={handlePrimaryOrbClick}
             className="relative group focus:outline-none cursor-pointer"
             title={stage === 'speaking' ? 'Chạm để ngắt lời và nói tiếp' : 'Chạm để bật/tạm dừng micro'}
           >
-            <div className={`absolute -inset-6 rounded-full border border-cyan-400/25 pointer-events-none ${stage === 'speaking' || stage === 'listening' ? 'animate-ping' : ''}`} />
-            <div className={`absolute -inset-3 rounded-full border pointer-events-none transition-all duration-300 ${meta.ringClass}`} />
-            <div className="relative w-36 h-36 sm:w-44 sm:h-44 rounded-full overflow-hidden border-2 border-cyan-300/75 bg-[#071633] shadow-[0_0_32px_rgba(0,240,255,0.35)]">
+            <div className={`absolute -inset-5 sm:-inset-6 rounded-full border border-cyan-400/25 pointer-events-none ${stage === 'speaking' || stage === 'listening' ? 'animate-ping' : ''}`} />
+            <div className={`absolute -inset-2.5 sm:-inset-3 rounded-full border pointer-events-none transition-all duration-300 ${meta.ringClass}`} />
+            <div className="relative w-28 h-28 sm:w-40 sm:h-40 md:w-44 md:h-44 rounded-full overflow-hidden border-2 border-cyan-300/75 bg-[#071633] shadow-[0_0_32px_rgba(0,240,255,0.35)]">
               <img
                 src="/assets/humanoid_robot.png?v=20261205"
                 alt="TRÍ AI Voice Assistant 1.0"
@@ -528,7 +528,7 @@ export const VoiceAssistantModal = ({
         </div>
 
         {/* Live Captions Box */}
-        <div className="relative z-10 rounded-2xl bg-[#06132c]/90 border border-cyan-500/25 p-3.5 space-y-2 text-xs min-h-[104px]">
+        <div className="relative z-10 rounded-2xl bg-[#06132c]/90 border border-cyan-500/25 p-3 sm:p-3.5 space-y-2 text-xs min-h-[88px] max-h-[26dvh] sm:max-h-[32dvh] overflow-y-auto">
           {statusMessage && (
             <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 text-[11px]">
               {statusMessage}

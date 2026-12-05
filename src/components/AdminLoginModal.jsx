@@ -73,9 +73,9 @@ export const AdminLoginModal = ({ isOpen = false, onClose, onSuccess }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in">
       <div
-        className="relative w-full max-w-md bg-gradient-to-b from-[#091b3e] to-[#040e24] border-2 border-cyan-500/60 rounded-3xl p-6 sm:p-7 shadow-[0_0_50px_rgba(0,240,255,0.25)] text-slate-100 animate-scale-up"
+        className="relative w-full max-w-md max-h-[92dvh] overflow-y-auto bg-gradient-to-b from-[#091b3e] to-[#040e24] border-2 border-cyan-500/60 rounded-2xl sm:rounded-3xl p-5 sm:p-7 shadow-[0_0_50px_rgba(0,240,255,0.25)] text-slate-100 animate-scale-up"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Close Button */}
@@ -124,7 +124,7 @@ export const AdminLoginModal = ({ isOpen = false, onClose, onSuccess }) => {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Nhập tên đăng nhập..."
-                className="w-full bg-[#030b1c] border border-cyan-500/40 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/20 transition-all font-medium"
+                className="w-full bg-[#030b1c] border border-cyan-500/40 rounded-xl px-4 py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/20 transition-all font-medium"
                 autoComplete="username"
               />
             </div>
@@ -142,7 +142,7 @@ export const AdminLoginModal = ({ isOpen = false, onClose, onSuccess }) => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Nhập mật khẩu..."
-                className="w-full bg-[#030b1c] border border-cyan-500/40 rounded-xl pl-4 pr-11 py-2.5 text-sm text-white focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/20 transition-all font-mono"
+                className="w-full bg-[#030b1c] border border-cyan-500/40 rounded-xl pl-4 pr-11 py-2.5 text-base sm:text-sm text-white focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-500/20 transition-all font-mono"
                 autoComplete="current-password"
               />
               <button
