@@ -721,13 +721,24 @@ export class LearningIngestionEngine {
       've', 'về', 'cac', 'các', 'loai', 'loại', 'mau', 'mẫu', 'dien', 'thoai', 'điện', 'thoại'
     ]);
 
+    // Generic buying/inquiry verbs & pronouns that must NOT match unrelated products on their own
+    const GENERIC_NON_SUBJECT_WORDS = new Set([
+      'can', 'cần', 'mua', 'hang', 'hàng', 'toi', 'tôi', 'tim', 'tìm',
+      'may', 'máy', 'gia', 'giá', 'bao', 'nhieu', 'nhiêu', 'tien', 'tiền',
+      'do', 'đó', 'day', 'đây', 'kia', 'san', 'sản', 'pham', 'phẩm',
+      'tu', 'tư', 'van', 'vấn', 'giup', 'giúp', 'gium', 'giùm', 'xem', 'coi',
+      'hinh', 'hình', 'nhu', 'như', 'mon', 'món', 'thu', 'thứ', 'cai', 'cái', 'chiec', 'chiếc'
+    ]);
+
     const BRANDS = ['panasonic', 'nec', 'lenovo', 'brother', 'samsung', 'canon', 'apple', 'dell', 'hp', 'avision', 'silicon'];
     const queryBrand = BRANDS.find(b => cleanQuery.includes(b));
 
     const queryWords = cleanQuery.split(/\s+/).filter(w => w.length >= 2);
     const queryWordSet = new Set(queryWords);
+    const qConcrete = queryWords.filter(w => !STOPWORDS.has(w) && !GENERIC_NON_SUBJECT_WORDS.has(w));
+    const qConcreteSet = new Set(qConcrete);
 
-    // Direct and token overlap matching
+    // Direct and concrete-subject overlap matching
     for (const e of entries) {
       const qNorm = (e.standard_question || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').trim();
       const entryBrand = BRANDS.find(b => qNorm.includes(b) || (e.related_product_name && e.related_product_name.toLowerCase().includes(b)));
@@ -742,10 +753,29 @@ export class LearningIngestionEngine {
       }
 
       // Check model code (distinctive entity with digits, e.g. m428fdw, kx-tsc11, 2166)
-      const entryTokens = qNorm.split(/\s+/).filter(w => w.length >= 2 && !STOPWORDS.has(w));
+      const entryAllWords = qNorm.split(/\s+/).filter(w => w.length >= 2);
+      const entryTokens = entryAllWords.filter(w => !STOPWORDS.has(w));
+      const eConcrete = entryTokens.filter(w => !GENERIC_NON_SUBJECT_WORDS.has(w));
       const modelCode = entryTokens.find(t => /\d/.test(t));
 
-      if (qNorm && (cleanQuery.includes(qNorm) || qNorm.includes(cleanQuery))) {
+      // Exact normalized question match always wins
+      if (qNorm && qNorm === cleanQuery) {
+        return e;
+      }
+
+      // Entries without any concrete subject words (e.g. "anh cần mua hàng") must ONLY match verbatim
+      if (eConcrete.length === 0) {
+        continue;
+      }
+
+      const concreteHits = eConcrete.filter(t => qConcreteSet.has(t) || cleanQuery.includes(t)).length;
+      const entryConcreteRatio = concreteHits / eConcrete.length;
+      const queryConcreteRatio = qConcrete.length > 0 ? (concreteHits / qConcrete.length) : 0;
+
+      if (qNorm && cleanQuery.includes(qNorm) && entryConcreteRatio >= 0.6 && (qConcrete.length === 0 || queryConcreteRatio >= 0.5)) {
+        return e;
+      }
+      if (qNorm && qNorm.includes(cleanQuery) && queryWords.length >= 3 && cleanQuery.length >= qNorm.length * 0.75 && queryConcreteRatio >= 0.6) {
         return e;
       }
       if (e.related_product_name) {
@@ -755,17 +785,13 @@ export class LearningIngestionEngine {
         }
       }
 
-      // Token overlap matching for natural paraphrased queries
-      if (entryTokens.length >= 2) {
-        const matchCount = entryTokens.filter(t => queryWordSet.has(t) || cleanQuery.includes(t)).length;
-        const ratio = matchCount / entryTokens.length;
-        // If entry has a model code or distinctive token, it must be matched!
-        if (modelCode && !cleanQuery.includes(modelCode)) {
-          continue;
-        }
-        if ((matchCount >= 2 && ratio >= 0.4) || matchCount >= 3) {
-          return e;
-        }
+      // Concrete topic overlap matching for natural paraphrased queries
+      if (modelCode && !cleanQuery.includes(modelCode)) {
+        continue;
+      }
+      if ((concreteHits >= 2 && entryConcreteRatio >= 0.6 && queryConcreteRatio >= 0.5) ||
+          (eConcrete.length === 1 && concreteHits === 1 && queryConcreteRatio >= 0.5)) {
+        return e;
       }
     }
 

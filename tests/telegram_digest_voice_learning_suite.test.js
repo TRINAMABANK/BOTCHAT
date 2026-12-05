@@ -315,6 +315,31 @@ await runTest('6. /xoaluat Số 1 deletes resolved FAQ and re-opens gap for re-t
   }
 });
 
+await runTest('7. Generic entry "Anh cần mua hàng" never hijacks "anh cần mua cây thông noen"', async () => {
+  const genericId = `k_entry_gen_${Date.now()}`;
+  const { default: LearningIngestionEngine } = await import('../server/services/intelligence/learningIngestionEngine.js');
+  await db.run(
+    `INSERT INTO learning_knowledge_entries (id, entry_type, standard_question, standard_answer, source_type, approval_status, is_active, org_id, created_at, updated_at)
+     VALUES (?, 'FAQ', 'Anh cần mua hàng', 'máy lạnh có bán không? Phản hồi như tình huống số 1.', 'TXT', 'APPROVED', 1, 'default', datetime('now'), datetime('now'))`,
+    [genericId]
+  );
+
+  try {
+    const hijackCheck = await LearningIngestionEngine.lookupApprovedKnowledge('anh cần mua cây thông noen', 'org_default');
+    assert.strictEqual(hijackCheck, null, 'generic "Anh cần mua hàng" must never match "anh cần mua cây thông noen"');
+
+    const chatRes = await CentralBrainService.processChat({
+      conversationId: 'conv_noen_' + Date.now(),
+      message: 'anh cần mua cây thông noen'
+    });
+    assert.strictEqual(chatRes.success, true);
+    assert.ok(!/máy lạnh/i.test(chatRes.reply || ''), `reply must not mention máy lạnh, got: ${chatRes.reply}`);
+    assert.ok(/cây thông noen|chưa tìm thấy|chưa có|số điện thoại/i.test(chatRes.reply || ''), `expected missing product consultation for cây thông noen, got: ${chatRes.reply}`);
+  } finally {
+    await db.run('DELETE FROM learning_knowledge_entries WHERE id = ?', [genericId]).catch(() => {});
+  }
+});
+
 console.log(`\n=== MỤC 1 + MỤC 2 TELEGRAM DIGEST & VOICE/MEDIA SUITE: ${passed}/${total} PASSED ===`);
 if (passed !== total) process.exit(1);
 process.exit(0);
