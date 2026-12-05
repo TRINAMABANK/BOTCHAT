@@ -191,7 +191,7 @@ export const HumanoidChatCard = ({
           </div>
 
           <img
-            src="/assets/humanoid_robot.png"
+            src="/assets/humanoid_robot.png?v=20261205"
             alt="TRÍ AI Sales Humanoid Robot"
             className="relative z-10 max-h-[120px] sm:max-h-[165px] md:max-h-[375px] object-contain rounded-2xl drop-shadow-[0_12px_28px_rgba(0,240,255,0.4)] animate-float"
           />
@@ -306,7 +306,7 @@ export const HumanoidChatCard = ({
             <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center p-6 text-slate-300 select-none">
               <div className="w-16 h-16 rounded-full bg-gradient-to-tr from-cyan-600/30 via-blue-600/20 to-purple-600/30 border border-cyan-400/40 flex items-center justify-center shadow-[0_0_20px_rgba(0,240,255,0.25)] mb-3 relative">
                 <img
-                  src="/assets/ai_avatar.png"
+                  src="/assets/ai_avatar.png?v=20261205"
                   alt="TRÍ AI"
                   className="w-12 h-12 rounded-full object-cover"
                 />
@@ -342,7 +342,7 @@ export const HumanoidChatCard = ({
                     </div>
                   ) : (
                     <img
-                      src="/assets/ai_avatar.png"
+                      src="/assets/ai_avatar.png?v=20261205"
                       alt="TRÍ AI"
                       className={`w-7 h-7 rounded-full object-cover border transition-all ${
                         isLatest
