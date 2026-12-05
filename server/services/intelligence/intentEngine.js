@@ -1334,7 +1334,7 @@ export class IntentEngine {
       Boolean(slots.brand) ||
       Boolean(slots.categoryDomain) ||
       (Boolean(slots.budgetMax) && /(?:chọn|chon|dòng|dong|loại|loai|máy|may|tư vấn|tu van|cao cấp|cao cap)/i.test(normMasked)) ||
-      /(?:sản phẩm|san pham|laptop|máy in|may in|máy scan|may scan|máy đếm tiền|may dem tien|kiểm giả|kiem gia|tiền giả|tien gia|xinda|xiudun|modul|oudis|balion|trà|cà phê|nước hoa|màn hình|tivi|tai nghe|bột matcha|cpu|tablet|chuột|bàn phím)/i.test(normMasked)
+      /(?:sản phẩm|san pham|laptop|máy in|may in|máy scan|may scan|máy đếm tiền|may dem tien|kiểm giả|kiem gia|tiền giả|tien gia|xinda|xiudun|modul|oudis|balion|trà|cà phê|nước hoa|màn hình|tivi|tai nghe|bột matcha|cpu|tablet|chuột|bàn phím|qled|oled|crystal uhd|\b\d+(?:[.,]\d+)?\s*(?:inch|lít|lit|hp|ngựa|gb|tb|hz)\b)/i.test(normMasked)
     );
 
     if ((isSalesKeywords || slots.productName) && !isWeatherInq && !isRaincoatOrUmbrellaAdvice && !isCasualDrink && !isRepairInq && !isMaintenanceInq && !isCustomerSelling) {
@@ -1417,7 +1417,7 @@ export class IntentEngine {
     );
 
     // 1. Quantity extraction
-    const qtyMatch = normText.match(/\b(\d+)\s*(máy|cái|chiếc|bộ|sp|sản phẩm|hộp|chai|gói)?\b/i);
+    const qtyMatch = normText.match(/\b(\d+)(?!\s*(?:inch|in|lít|lit|l|gb|tb|hz|hp|ngựa|ngua|w|kw|v|kg|g|gr|ml|cm|mm|triệu|trieu|tr|k|nghìn|ngan|%)\b)\s*(máy|cái|chiếc|bộ|sp|sản phẩm|hộp|chai|gói)?\b/i);
     const quantity = qtyMatch ? parseInt(qtyMatch[1], 10) : 1;
 
     // 2. Budget extraction (e.g. dưới 15 triệu, tầm 2tr, khoảng 500k, đổi sang loại 25 triệu)
@@ -1528,7 +1528,8 @@ export class IntentEngine {
     const isSellingCandidate = this.isCustomerSellingGoods(rawMessage, normText, unaccentedClean);
 
     const unaccentedMasked = unaccentedClean.replace(/\b(?:kiem\s+tra|tra\s+cuu|dieu\s+tra|tra\s+loi|tra\s+gop|tra\s+hang|trao\s+doi)\b/gi, '___verb___');
-    const hasProductSignal = !isWeatherCandidate && !isFinanceCandidate && !isCasualDrink && !isRepairCandidate && !isMaintenanceCandidate && !isSellingCandidate && (!!matchedBrand || !!extractedModelCode || (!!categoryDomain && !isRepairCandidate) || /(?:laptop|may tinh|vi tinh|may in|may scan|may dem tien|may lanh|tu lanh|man hinh|tivi|tai nghe|chuot|ban phim|camera|may cham cong|may huy|tra\b|ca phe|nuoc hoa|muc in|giay in)/i.test(unaccentedMasked));
+    const specAttrMatch = unaccented.match(/\b\d+(?:[.,]\d+)?\s*(?:inch|lit|hp|gb|tb|hz)\b|\b(?:qled|oled|crystal uhd)\b/i);
+    const hasProductSignal = !isWeatherCandidate && !isFinanceCandidate && !isCasualDrink && !isRepairCandidate && !isMaintenanceCandidate && !isSellingCandidate && (!!matchedBrand || !!extractedModelCode || (!!categoryDomain && !isRepairCandidate) || !!specAttrMatch || /(?:laptop|may tinh|vi tinh|may in|may scan|may dem tien|may lanh|tu lanh|man hinh|tivi|tai nghe|chuot|ban phim|camera|may cham cong|may huy|tra\b|ca phe|nuoc hoa|muc in|giay in)/i.test(unaccentedMasked));
     const hasExplicitBuyOrQuote = /(?:cần mua|muốn mua|tìm mua|đặt mua|báo giá|giá của|hỏi mua|mua sắm|có bán|em có|shop có|bên em có)\b/i.test(normText);
 
     const isNonProductPhrase = isWeatherCandidate || isFinanceCandidate || isCasualDrink || isRepairCandidate || isMaintenanceCandidate || isSellingCandidate || NON_PRODUCT_TERMS.test(unaccentedClean) || (!hasProductSignal && !hasExplicitBuyOrQuote);
@@ -1542,7 +1543,10 @@ export class IntentEngine {
           ? [categoryDomainName, matchedBrand].filter(Boolean).join(' ')
           : null;
       } else {
-        resolvedProductName = cleanedQuery || null;
+        resolvedProductName = (specAttrMatch ? specAttrMatch[0] : null) || cleanedQuery || null;
+        if (specAttrMatch && cleanedQuery && !/\d/.test(cleanedQuery)) {
+          resolvedProductName = `${cleanedQuery.replace(/\b(?:loai|dong|mau|inch)\b/gi, '').trim()} ${specAttrMatch[0]}`.trim() || specAttrMatch[0];
+        }
       }
     }
 
