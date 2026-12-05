@@ -801,12 +801,14 @@ export function calculateProductSimilarity(cleanNormMsg, product, coreQuery = ''
   const isTelecomQuery = /\b(dien thoai|dien thoai ban|tong dai|kx[-_\s]?[a-z0-9]{3,7})\b/i.test(cleanNormMsg + ' ' + normCore);
   const isFridgeQuery = /\b(tu lanh|tu dong|tu mat)\b/i.test(cleanNormMsg + ' ' + normCore);
   const isAirConditionerQuery = /\b(may lanh|dieu hoa)\b/i.test(cleanNormMsg + ' ' + normCore);
+  const isTvQuery = /\b(tivi|tv|smart tv|qled|oled)\b/i.test(cleanNormMsg + ' ' + normCore);
   const isHomeApplianceQuery = /\b(do gia dung|gia dung|noi com|may hut am|quat dien|may loc nuoc|hut bui)\b/i.test(cleanNormMsg + ' ' + normCore);
   const isComputerQuery = /\b(laptop|may tinh|thinkpad|thinkcentre|macbook|pc|cpu|tablet|may tinh bang)\b/i.test(cleanNormMsg + ' ' + normCore);
 
   const isProdTelecom = /\b(dien thoai|tong dai|kx[-_\s]?[a-z0-9]{3,7})\b/i.test(normProdName + ' ' + normField);
   const isProdFridge = /\b(tu lanh|tu dong|tu mat)\b/i.test(normProdName + ' ' + normField);
   const isProdAirConditioner = /\b(may lanh|dieu hoa)\b/i.test(normProdName + ' ' + normField);
+  const isProdTv = /\b(tivi|tv|smart tv|qled|oled)\b/i.test(normProdName + ' ' + normField);
   const isProdHomeAppliance = /\b(gia dung|do gia dung|noi com|hut am)\b/i.test(normProdName + ' ' + normField);
   const isProdComputer = /\b(laptop|may tinh|thinkpad|thinkcentre|pc|cpu|tablet|man hinh)\b/i.test(normProdName + ' ' + normField);
 
@@ -819,8 +821,11 @@ export function calculateProductSimilarity(cleanNormMsg, product, coreQuery = ''
   if (isAirConditionerQuery && !isProdAirConditioner) {
     return 0; // Khách hỏi máy lạnh, sản phẩm không phải máy lạnh => 0%
   }
-  if (isComputerQuery && !isProdComputer && (isProdFridge || isProdAirConditioner || isProdHomeAppliance || isProdTelecom)) {
-    return 0; // Khách hỏi máy tính, sản phẩm là đồ gia dụng/điện lạnh/viễn thông => 0%
+  if (isTvQuery && !isProdTv) {
+    return 0; // Khách hỏi Tivi, sản phẩm không phải Tivi (tránh khớp nhầm mã có chữ TV như RC-18DR4TVN) => 0%
+  }
+  if (isComputerQuery && !isProdComputer && (isProdFridge || isProdAirConditioner || isProdHomeAppliance || isProdTelecom || isProdTv)) {
+    return 0; // Khách hỏi máy tính, sản phẩm là đồ gia dụng/điện lạnh/viễn thông/tivi => 0%
   }
 
   // 0A2. MÂU THUẪN MÃ SẢN PHẨM CỤ THỂ (MODEL CODE DISCREPANCY GUARD):
@@ -843,7 +848,7 @@ export function calculateProductSimilarity(cleanNormMsg, product, coreQuery = ''
       const queryToCheck = (normCore || cleanNormMsg);
       const isDomainKeywordOfThisProd =
         (/\b(tra|che|oolong|bich thuy|hao ky|ngoc trac|xuan nhat|huong phu|bat thu)\b/i.test(queryToCheck) && (normField.includes('tra') || normProdName.includes('tra'))) ||
-        (/\b(tivi|tv|qled|oled|smart tv)\b/i.test(queryToCheck) && (normField.includes('tivi') || normProdName.includes('tivi') || normProdName.includes('tv'))) ||
+        (/\b(tivi|tv|qled|oled|smart tv)\b/i.test(queryToCheck) && isProdTv) ||
         (/\b(tu lanh)\b/i.test(queryToCheck) && normProdName.includes('tu lanh')) ||
         (/\b(may lanh|dieu hoa|daikin)\b/i.test(queryToCheck) && (normProdName.includes('may lanh') || normProdName.includes('dieu hoa'))) ||
         (/\b(may hut am|hut am|edison)\b/i.test(queryToCheck) && (normProdName.includes('hut am') || normField.includes('gia dung'))) ||
@@ -859,8 +864,9 @@ export function calculateProductSimilarity(cleanNormMsg, product, coreQuery = ''
 
       const hasCategoryMatch = hasWordMatch(cleanNormMsg, normField) || (normCore && normCore.length >= 2 && hasWordMatch(normCore, normField));
       const hasProdNameMatch = normCore && normCore.length >= 2 && hasWordMatch(normProdName, normCore);
+      const isSiblingTvContext = /\b(tivi|tv)\b/i.test(normCtx) && isProdTv;
 
-      if (!isDomainKeywordOfThisProd && !hasCategoryMatch && !hasProdNameMatch) {
+      if (!isSiblingTvContext && !isDomainKeywordOfThisProd && !hasCategoryMatch && !hasProdNameMatch) {
         return 0;
       }
     }
@@ -1010,48 +1016,48 @@ export function calculateProductSimilarity(cleanNormMsg, product, coreQuery = ''
 
   // Core category matching (Ghế, Bàn, Tủ lạnh, Máy lạnh, Máy đếm tiền, etc.)
   const coreTarget = normCore || cleanNormMsg;
-  if (coreTarget.includes('ghe') && normProdName.includes('ghe')) {
+  if (/\bghe\b/i.test(coreTarget) && /\bghe\b/i.test(normProdName)) {
     if (coreTarget.includes('giam doc') && normProdName.includes('giam doc')) return 95;
     if (coreTarget.includes('gaming') && normProdName.includes('gaming')) return 95;
     return 85; // Similar chair (e.g. "ghế nhân viên", "ghế văn phòng" -> 85% for Ghế giám đốc/gaming)
   }
 
   const isDeskQuery = /\b(ban ghe|ban lam viec|ban giam doc|ban van phong|ban hop|ban go|ban mdf|cai ban|chiec ban|mua ban)\b/.test(coreTarget);
-  if (isDeskQuery && normProdName.includes('ban')) {
+  if (isDeskQuery && /\bban\b/i.test(normProdName) && !/\bban phim\b/i.test(normProdName)) {
     if (coreTarget.includes('giam doc') && normProdName.includes('giam doc')) return 95;
     return 85; // Similar desk (e.g. "bàn làm việc", "bàn văn phòng" -> 85% for Bàn Giám Đốc)
   }
 
-  // Tivi / TV
-  if ((coreTarget.includes('tivi') || coreTarget.includes('tv')) && (normProdName.includes('tv') || normProdName.includes('tivi') || normField.includes('tivi'))) {
+  // Tivi / TV (dùng word boundary \btv\b để tránh khớp nhầm mã model chứa chữ tv như RC-18DR4TVN)
+  if (/\b(tivi|tv|smart tv|qled|oled)\b/i.test(coreTarget) && isProdTv) {
     if (brandMatch) return 95;
     if (brandMismatch) return 75;
     return 92;
   }
 
   // Tủ lạnh
-  if (coreTarget.includes('tu lanh') && normProdName.includes('tu lanh')) {
+  if (/\btu lanh\b/i.test(coreTarget) && /\btu lanh\b/i.test(normProdName)) {
     if (brandMatch) return 95;
     if (brandMismatch) return 75;
     return 92;
   }
 
   // Máy lạnh / điều hòa
-  if ((coreTarget.includes('may lanh') || coreTarget.includes('dieu hoa')) && (normProdName.includes('may lanh') || normProdName.includes('dieu hoa'))) {
+  if (/\b(may lanh|dieu hoa)\b/i.test(coreTarget) && /\b(may lanh|dieu hoa)\b/i.test(normProdName)) {
     if (brandMatch) return 95;
     if (brandMismatch) return 75;
     return 92;
   }
 
   // Laptop / Macbook / máy tính
-  if ((coreTarget.includes('laptop') || coreTarget.includes('macbook') || coreTarget.includes('may tinh')) && (normProdName.includes('laptop') || normProdName.includes('macbook') || normProdName.includes('ideapad') || normProdName.includes('vivobook') || normProdName.includes('omnibook'))) {
+  if (/\b(laptop|macbook|may tinh)\b/i.test(coreTarget) && !/\bmay tinh bang\b/i.test(coreTarget) && /\b(laptop|macbook|ideapad|vivobook|omnibook)\b/i.test(normProdName)) {
     if (brandMatch) return 95;
     if (brandMismatch) return 75;
     return 92;
   }
 
   // Màn hình
-  if (coreTarget.includes('man hinh') && normProdName.includes('man hinh')) {
+  if (/\bman hinh\b/i.test(coreTarget) && /\bman hinh\b/i.test(normProdName)) {
     if (brandMatch) return 95;
     if (brandMismatch) return 75;
     return 92;
@@ -1067,7 +1073,7 @@ export function calculateProductSimilarity(cleanNormMsg, product, coreQuery = ''
   }
 
   // Máy đếm tiền
-  if ((coreTarget.includes('dem tien') || coreTarget.includes('may dem')) && (normProdName.includes('dem tien') || normField.includes('dem tien'))) {
+  if (/\b(dem tien|may dem)\b/i.test(coreTarget) && /\b(dem tien|may dem)\b/i.test(normProdName + ' ' + normField)) {
     if (brandMatch) return 95;
     if (brandMismatch) return 75;
     return 92;
@@ -1662,7 +1668,7 @@ function formatMissingProductName(rawName, contextField) {
 
   const inchMatch = norm.match(/\b(\d{2,3})\s*inch\b/);
   if (inchMatch) {
-    if (!norm.includes('tivi') && !norm.includes('tv') && !norm.includes('man hinh')) {
+    if (!/\b(tivi|tv|man hinh)\b/i.test(norm)) {
       if (contextField && removeVietnameseTones(contextField).toLowerCase().includes('tivi')) {
         return `Tivi ${inchMatch[1]} inch`;
       }
@@ -2774,7 +2780,28 @@ CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - HỎI BẠN KINH DOANH G�
 `;
         } else if (productMatch.tier === 1 && productMatch.topProduct) {
           const top = productMatch.topProduct;
-          dynamicMatchDirective = `
+          const rankedMatches = productMatch.rankedProducts || [];
+          const hasExplicitVariantOrModel =
+            extractModelCodes(cleanNormMsg).length > 0 ||
+            /\b\d+(?:\.\d+)?\s*(?:inch|in|lit|l|hp|gb|gr|g|kg|w)\b/i.test(cleanNormMsg) ||
+            /\b(?:qled|oled|crystal uhd|macbook|vivobook|ideapad|thinkpad|gaming|giam doc)\b/i.test(cleanNormMsg);
+
+          if (rankedMatches.length > 1 && !hasExplicitVariantOrModel) {
+            const optionsList = rankedMatches
+              .slice(0, 4)
+              .map((p) => `- **${p.name}** (${formatPrice(p)}): ${formatShortDesc(p.description, 100)}`)
+              .join('\n');
+            dynamicMatchDirective = `
+CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - TƯ VẤN NHÓM SẢN PHẨM KHÁCH HỎI NGẮN GỌN ("${message}"):
+- Khách đang hỏi chung theo nhóm sản phẩm ("${message}"), hiện shop có ${rankedMatches.length} mẫu phù hợp đang sẵn hàng:
+${optionsList}
+- BẮT BUỘC TRẢ LỜI ĐÚNG TRỌNG TÂM & TỰ NHIÊN:
+  1. Điểm nhanh 2-4 dòng sản phẩm phù hợp nhất ở trên (nêu đúng tên & mức giá niêm yết từ ${formatPrice(rankedMatches[0])}, TUYỆT ĐỐI KHÔNG tự bịa sản phẩm hay nói sang sản phẩm khác ngành hàng).
+  2. Mời khách xem hình ảnh và thông số chi tiết từng mẫu đã được hệ thống mở sẵn ở **Cột 2**.
+  3. ${customerBudget ? 'Khách ĐÃ NÊU ngân sách, KHÔNG hỏi lại số tiền!' : 'Hỏi thêm nhu cầu (ví dụ: kích thước/dòng mong muốn) và tầm giá dự tính mua để tư vấn chọn đúng mẫu phù hợp nhất.'}
+`;
+          } else {
+            dynamicMatchDirective = `
 CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - TÌNH HUỐNG 1 (Độ khớp ${productMatch.similarity}% >= 90%):
 - Khách đang hỏi đúng sản phẩm: "${top.name}".
 - Báo giá niêm yết chính xác: ${formatPrice(top)}.
@@ -2785,6 +2812,7 @@ CHỈ THỊ ƯU TIÊN CAO NHẤT CHO TIN NHẮN NÀY - TÌNH HUỐNG 1 (Độ kh
   4. Hướng dẫn khách xem chi tiết và ảnh chụp thực tế của chính sản phẩm ở Cột 2 (hệ thống đã tự động mở sẵn Cột 2).
   5. ${customerBudget ? 'Khách ĐÃ NÊU ngân sách, KHÔNG hỏi lại số tiền!' : 'BẮT BUỘC hỏi số tiền khách dự tính mua: "Bạn đang dự tính mua trong tầm giá khoảng bao nhiêu tiền để tôi tư vấn cấu hình và ưu đãi phù hợp nhất nhé?"'}
 `;
+          }
         } else if (productMatch.tier === 2 && productMatch.topProduct) {
           const top = productMatch.topProduct;
           const isConsultative = isConsultativeBudgetOrCategoryQuery(normMessage, coreQuery);
@@ -3179,10 +3207,15 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
     let returnProducts = [];
     if (mentionsRelatedProduct) {
       if (recommendedProduct) {
-        const sameFieldOthers = allProducts.filter(
-          (p) => p.field === recommendedProduct.field && p.id !== recommendedProduct.id
-        );
-        returnProducts = [recommendedProduct, ...sameFieldOthers.slice(0, 5)];
+        const rankedOthers = (productMatch.rankedProducts || []).filter((p) => p.id !== recommendedProduct.id);
+        if (rankedOthers.length > 0) {
+          returnProducts = [recommendedProduct, ...rankedOthers].slice(0, 6);
+        } else {
+          const sameFieldOthers = allProducts.filter(
+            (p) => p.field === recommendedProduct.field && p.id !== recommendedProduct.id
+          );
+          returnProducts = [recommendedProduct, ...sameFieldOthers.slice(0, 5)];
+        }
       } else if (isMissingProduct && activeScopeField && activeScopeField !== 'Tất cả') {
         returnProducts = allProducts.filter((p) => p.field === activeScopeField).slice(0, 6);
       } else if (isMissingProduct) {
@@ -3924,7 +3957,26 @@ ${activeProduct ? `SẢN PHẨM KHÁCH ĐANG QUAN TÂM/CHỌN HIỆN TẠI: ${ac
         return `Dạ hiện bên em đang có sản phẩm tương tự có thể phù hợp với nhu cầu của mình là:\n\n🌟 **${top.name}**\n💵 **Giá niêm yết:** **${formatPrice(top)}**\n\n${salesPitch}\n\nThông số chi tiết và hình ảnh thực tế đã được mở sẵn ở **Cột 2**.${budgetAsk}`;
       }
 
-      // TÌNH HUỐNG 1: Giống từ 90% trở lên -> Kịch bản bán hàng dựa trên chính TÊN SẢN PHẨM + Báo giá niêm yết + Mở Cột 2 + Hỏi số tiền
+      // TÌNH HUỐNG 1: Giống từ 90% trở lên
+      const rankedMatches = productMatch?.rankedProducts || matchedFromText || [];
+      const cleanNormQuery = normMessage.replace(/[?!.,;:()"'`~@#$%^&*+=<>{}[\]/\\|]/g, ' ').toLowerCase();
+      const hasExplicitVariantOrModel =
+        extractModelCodes(cleanNormQuery).length > 0 ||
+        /\b\d+(?:\.\d+)?\s*(?:inch|in|lit|l|hp|gb|gr|g|kg|w)\b/i.test(cleanNormQuery) ||
+        /\b(?:qled|oled|crystal uhd|macbook|vivobook|ideapad|thinkpad|gaming|giam doc)\b/i.test(cleanNormQuery);
+
+      if (rankedMatches.length > 1 && !hasExplicitVariantOrModel) {
+        const previewLines = rankedMatches
+          .slice(0, 4)
+          .map((p, i) => `${i + 1}. **${p.name}** — **${formatPrice(p)}**`)
+          .join('\n');
+        const budgetAsk = hasBudgetInQuery
+          ? ` ${capRef} muốn xem chi tiết mẫu nào hay cần hỗ trợ đặt mua ạ?`
+          : ` Bạn đang tìm kích thước/nhu cầu hoặc tầm giá khoảng bao nhiêu tiền để tôi tư vấn mẫu phù hợp nhất nhé?`;
+        return `Dạ, hiện bên em đang có sẵn các mẫu sản phẩm phù hợp để ${customerRef} lựa chọn:\n\n${previewLines}\n\nToàn bộ thông số chi tiết và hình ảnh thực tế đã được mở sẵn ở **Cột 2**.${budgetAsk}`;
+      }
+
+      // Kịch bản bán hàng dựa trên chính TÊN SẢN PHẨM + Báo giá niêm yết + Mở Cột 2 + Hỏi số tiền
       const budgetAsk = hasBudgetInQuery
         ? ` ${capRef} muốn tôi tư vấn thêm hay hỗ trợ đặt mua ngay ạ?`
         : ` Bạn đang dự tính mua trong tầm giá khoảng bao nhiêu tiền để tôi tư vấn cấu hình và ưu đãi phù hợp nhất nhé?`;
