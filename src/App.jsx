@@ -130,8 +130,15 @@ export const App = () => {
       });
       const ok = res.ok;
       setIsAdminAuthenticated(ok);
-      if (!ok) {
+      if (!ok && (res.status === 401 || res.status === 403)) {
         setIsVoiceAssistantOpen(false);
+        try {
+          sessionStorage.removeItem('triai_admin_token');
+          sessionStorage.removeItem('triai_admin_user');
+          localStorage.removeItem('triai_admin_token');
+          localStorage.removeItem('ownerToken');
+          localStorage.removeItem('token');
+        } catch {}
       }
       return ok;
     } catch {
@@ -879,9 +886,9 @@ export const App = () => {
     handleSendMessage(`Tôi muốn xem các sản phẩm thuộc lĩnh vực ${fieldName}.`, firstInField, null);
   };
 
-  const handleOpenDashboard = () => {
-    const token = sessionStorage.getItem('triai_admin_token') || localStorage.getItem('triai_admin_token');
-    if (token) {
+  const handleOpenDashboard = async () => {
+    const ok = await verifyAdminSession();
+    if (ok) {
       setIsDashboardOpen(true);
     } else {
       setIsLoginModalOpen(true);
