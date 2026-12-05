@@ -1,7 +1,6 @@
 import React, { useRef, useEffect } from 'react';
 import {
   Mic,
-  MessageSquare,
   User,
   CheckCircle2,
   RotateCcw,
@@ -238,17 +237,8 @@ export const HumanoidChatCard = ({
 
       {/* RIGHT SUB-COLUMN: HỘI THOẠI TƯ VẤN (~58% width) */}
       <div className="flex flex-col flex-1 min-w-0 min-h-[340px] relative z-10">
-        {/* Header: Hội thoại tư vấn */}
-        <div className="flex items-center justify-between pb-2.5 mb-2 border-b border-cyan-500/20">
-          <div className="flex items-center space-x-2">
-            <div className="w-6 h-6 rounded-lg bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-300 shadow-[0_0_8px_rgba(0,240,255,0.4)]">
-              <MessageSquare size={13} />
-            </div>
-            <h3 className="text-sm font-bold text-slate-100 font-display tracking-wide">
-              Hội thoại tư vấn
-            </h3>
-          </div>
-
+        {/* Action controls bar (label hidden per Owner UI preference) */}
+        <div className="flex items-center justify-end pb-2.5 mb-2 border-b border-cyan-500/20">
           <div className="flex items-center space-x-1.5">
             {isStreaming && onSkipStreaming && (
               <button

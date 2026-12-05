@@ -865,9 +865,6 @@ export const App = () => {
             <div>
               <h1 className="text-sm sm:text-base md:text-xl font-black text-white tracking-wide font-display flex items-center space-x-2 truncate">
                 <span>{settings.bot_name}</span>
-                <span className="text-[10px] sm:text-xs font-mono font-bold px-2 py-0.5 rounded-full bg-cyan-950/80 border border-cyan-400/50 text-cyan-300 shadow-[0_0_8px_rgba(0,240,255,0.3)]">
-                  v1.0
-                </span>
               </h1>
               <p className="hidden sm:block text-[11px] md:text-xs text-cyan-200/90 font-medium truncate">
                 One Brain – Unified Memory – Conversational-First
@@ -877,13 +874,13 @@ export const App = () => {
 
           {/* Right Action Tools: 24/7 pill + User Avatar (Admin Portal Trigger) */}
           <div className="flex items-center space-x-2 sm:space-x-3 relative flex-shrink-0">
-            {/* Status Pill: Đang hoạt động 24/7 */}
-            <div className="flex items-center space-x-1 sm:space-x-2 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs shadow-[0_0_12px_rgba(16,185,129,0.25)]">
+            {/* Status Pill: Online 24/7 */}
+            <div className="flex items-center space-x-1.5 sm:space-x-2 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs shadow-[0_0_12px_rgba(16,185,129,0.25)]">
               <span className="relative flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
               </span>
-              <span className="hidden sm:inline font-medium text-[11px] md:text-xs">Đang hoạt động 24/7</span>
+              <span className="font-medium text-[11px] md:text-xs">Online 24/7</span>
             </div>
 
             {/* User Avatar Circle (Opens Owner Dashboard / Admin Login) */}
